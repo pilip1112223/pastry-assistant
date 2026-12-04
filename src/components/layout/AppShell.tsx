@@ -40,8 +40,8 @@ interface NavItem {
 const BASE_NAV_ITEMS: NavItem[] = [
   {
     href: "/",
-    label: "Мої торти",
-    shortLabel: "Торти",
+    label: "Рецепти",
+    shortLabel: "Рецепти",
     icon: CakeSlice,
     match: (path: string) => path === "/" || path.startsWith("/recipes"),
   },

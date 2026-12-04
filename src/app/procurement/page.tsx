@@ -432,7 +432,7 @@ export default function ProcurementPage() {
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-6">
                 <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1.5">
-                  Торт із бази
+                  Рецепт із бази
                 </label>
                 <select
                   value={selectedRecipeId}
@@ -446,6 +446,7 @@ export default function ProcurementPage() {
                   {recipes.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
+                      {r.category === "pastry" ? " (тістечко)" : ""}
                     </option>
                   ))}
                 </select>

@@ -1,4 +1,5 @@
 export type IngredientUnitType = "weight" | "volume" | "piece";
+export type RecipeCategory = "cake" | "pastry";
 
 export interface Ingredient {
   id: number;
@@ -62,6 +63,7 @@ export interface RecipeComponentWithDetails {
 export interface RecipeWithDetails {
   id: number;
   userId?: string;
+  category: RecipeCategory;
   name: string;
   baseDiameter: number;
   baseHeight: number;
@@ -73,6 +75,7 @@ export interface RecipeWithDetails {
 }
 
 export interface RecipeInput {
+  category?: RecipeCategory;
   name: string;
   baseDiameter: number;
   baseHeight: number;
@@ -112,7 +115,10 @@ export const CURRENCIES: Record<CurrencyCode, CurrencyConfig> = {
   PLN: { code: "PLN", symbol: "zł", label: "Польський злотий (zł)", position: "after" },
 };
 
-export const DIAMETERS = [10, 12, 14, 16, 18, 20, 22, 24, 26] as const;
+export const DIAMETERS = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+  22, 23, 24, 25, 26, 27, 28, 29, 30,
+] as const;
 
 export const SUBSCRIPTION_STARS_PRICE = 500;
 export const SUBSCRIPTION_DURATION_DAYS = 30;

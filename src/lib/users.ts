@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, hasValidDatabaseUrl } from "@/db";
 import { payments, users } from "@/db/schema";
@@ -99,18 +99,27 @@ export function computeUserAccess(user: UserRecord): UserAccessInfo {
   };
 }
 
+function toIsoSafe(value: Date | string | null | undefined): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string" && value) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+  }
+  return new Date().toISOString();
+}
+
 function mapDbUser(row: typeof users.$inferSelect): UserRecord {
   return {
     id: row.id,
     telegramId: row.telegramId,
     username: row.username ?? null,
     firstName: row.firstName ?? null,
-    trialEndsAt: row.trialEndsAt.toISOString(),
+    trialEndsAt: toIsoSafe(row.trialEndsAt),
     subscriptionEndsAt: row.subscriptionEndsAt
-      ? row.subscriptionEndsAt.toISOString()
+      ? toIsoSafe(row.subscriptionEndsAt)
       : null,
-    isUnlimited: row.isUnlimited,
-    createdAt: row.createdAt.toISOString(),
+    isUnlimited: Boolean(row.isUnlimited),
+    createdAt: toIsoSafe(row.createdAt),
   };
 }
 
@@ -162,51 +171,42 @@ export async function ensureUserRecord(input: {
   }
 
   const db = getDb();
-  const existingRows = await db
+  const trialEndsAt = new Date(Date.now() + TRIAL_DURATION_DAYS * DAY_MS);
+
+  // Atomic upsert prevents race conditions on concurrent first-visit requests
+  // and NEVER overwrites trial_ends_at for existing users.
+  const [upserted] = await db
+    .insert(users)
+    .values({
+      telegramId,
+      username: cleanUsername,
+      firstName: cleanFirstName,
+      trialEndsAt,
+      isUnlimited: false,
+    })
+    .onConflictDoUpdate({
+      target: users.telegramId,
+      set: {
+        username: cleanUsername
+          ? sql`COALESCE(EXCLUDED.username, ${users.username})`
+          : users.username,
+        firstName: cleanFirstName
+          ? sql`COALESCE(EXCLUDED.first_name, ${users.firstName})`
+          : users.firstName,
+      },
+    })
+    .returning();
+
+  if (upserted) {
+    return mapDbUser(upserted);
+  }
+
+  const [fallback] = await db
     .select()
     .from(users)
     .where(eq(users.telegramId, telegramId))
     .limit(1);
-
-  if (existingRows.length === 0) {
-    const trialEndsAt = new Date(Date.now() + TRIAL_DURATION_DAYS * DAY_MS);
-    await db
-      .insert(users)
-      .values({
-        telegramId,
-        username: cleanUsername,
-        firstName: cleanFirstName,
-        trialEndsAt,
-        isUnlimited: false,
-      })
-      .onConflictDoNothing({ target: users.telegramId });
-
-    const [created] = await db
-      .select()
-      .from(users)
-      .where(eq(users.telegramId, telegramId))
-      .limit(1);
-    return mapDbUser(created);
-  }
-
-  const existing = existingRows[0];
-  const needsUpdate =
-    (cleanUsername && existing.username !== cleanUsername) ||
-    (cleanFirstName && existing.firstName !== cleanFirstName);
-
-  if (needsUpdate) {
-    const [updated] = await db
-      .update(users)
-      .set({
-        ...(cleanUsername ? { username: cleanUsername } : {}),
-        ...(cleanFirstName ? { firstName: cleanFirstName } : {}),
-      })
-      .where(eq(users.id, existing.id))
-      .returning();
-    if (updated) return mapDbUser(updated);
-  }
-
-  return mapDbUser(existing);
+  return mapDbUser(fallback);
 }
 
 export async function ensureUserAndGetAccess(input: {

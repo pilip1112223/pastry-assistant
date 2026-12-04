@@ -7,8 +7,10 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  CakeSlice,
   ChevronDown,
   ChevronUp,
+  Croissant,
   Flame,
   Layers,
   Plus,
@@ -17,8 +19,11 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import type { Ingredient, RecipeWithDetails } from "@/types/pastry";
-import { DIAMETERS } from "@/types/pastry";
+import type {
+  Ingredient,
+  RecipeCategory,
+  RecipeWithDetails,
+} from "@/types/pastry";
 import {
   calculateIngredientCost,
   calculateKbju,
@@ -43,6 +48,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { IngredientFormModal } from "@/components/ingredients/IngredientFormModal";
+import { DiameterScroller } from "@/components/recipes/DiameterScroller";
 
 interface DraftIngredientLine {
   clientKey: string;
@@ -71,11 +77,19 @@ function makeKey() {
 
 interface RecipeEditorProps {
   recipeId?: number;
+  initialCategory?: RecipeCategory;
 }
 
-export function RecipeEditor({ recipeId }: RecipeEditorProps) {
+export function RecipeEditor({
+  recipeId,
+  initialCategory = "cake",
+}: RecipeEditorProps) {
   const router = useRouter();
   const { currency, showToast } = useApp();
+
+  const defaultDiam = initialCategory === "pastry" ? 6 : 16;
+  const defaultHeight = initialCategory === "pastry" ? 5 : 10;
+  const defaultPortions = initialCategory === "pastry" ? 1 : 8;
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -83,21 +97,25 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
 
   const [allIngredients, setAllIngredients] = useState<Ingredient[]>([]);
 
-  // Form state
+  // Form state (numeric fields kept as strings for smooth mobile typing/backspacing)
+  const [category, setCategory] = useState<RecipeCategory>(initialCategory);
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
-  const [baseDiameter, setBaseDiameter] = useState(16);
-  const [baseHeight, setBaseHeight] = useState(10);
-  const [markupPercent, setMarkupPercent] = useState(100);
-  const [portionsCount, setPortionsCount] = useState(8);
-  const [finishedWeightGrams, setFinishedWeightGrams] = useState(0);
+  const [baseDiameterInput, setBaseDiameterInput] = useState(
+    String(defaultDiam)
+  );
+  const [baseHeightInput, setBaseHeightInput] = useState(String(defaultHeight));
+  const [markupInput, setMarkupInput] = useState("100");
+  const [portionsInput, setPortionsInput] = useState(String(defaultPortions));
+  const [finishedWeightInput, setFinishedWeightInput] = useState("0");
+
   const [components, setComponents] = useState<DraftComponent[]>([
     { clientKey: "init-1", name: "Бісквіт", ingredients: [] },
     { clientKey: "init-2", name: "Крем", ingredients: [] },
   ]);
 
-  // Active preview diameter in top switcher
-  const [selectedDiameter, setSelectedDiameter] = useState(16);
+  // Active preview diameter in top switcher (1..30)
+  const [selectedDiameter, setSelectedDiameter] = useState(defaultDiam);
   const [showMetaSettings, setShowMetaSettings] = useState(!recipeId);
 
   // Ingredient picker modal
@@ -105,10 +123,31 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
   const [pickerSearch, setPickerSearch] = useState("");
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
 
+  const baseDiameter = Math.min(
+    100,
+    Math.max(1, Math.round(parseFloat(baseDiameterInput) || defaultDiam))
+  );
+  const baseHeight = Math.min(
+    60,
+    Math.max(1, Math.round(parseFloat(baseHeightInput) || defaultHeight))
+  );
+  const markupPercent = Math.max(
+    0,
+    parseFloat(markupInput.replace(",", ".")) || 0
+  );
+  const portionsCount = Math.max(
+    1,
+    Math.round(parseFloat(portionsInput) || 1)
+  );
+  const finishedWeightGrams = Math.max(
+    0,
+    Math.round(parseFloat(finishedWeightInput) || 0)
+  );
+
   const handleBack = useCallback(() => {
     hapticImpact("light");
-    router.push("/");
-  }, [router]);
+    router.push(category === "pastry" ? "/?tab=pastry" : "/");
+  }, [router, category]);
 
   useTelegramBackButton(handleBack);
 
@@ -125,7 +164,7 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
 
         if (ingRes.ok) {
           const ings = (await ingRes.json()) as Ingredient[];
-          if (mounted) setAllIngredients(ings);
+          if (mounted) setAllIngredients(Array.isArray(ings) ? ings : []);
         }
 
         if (recRes) {
@@ -136,13 +175,17 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
           }
           const rec = (await recRes.json()) as RecipeWithDetails;
           if (mounted) {
+            const loadedCategory: RecipeCategory =
+              rec.category === "pastry" ? "pastry" : "cake";
+            const loadedDiam = Math.max(1, rec.baseDiameter || 16);
+            setCategory(loadedCategory);
             setName(rec.name);
-            setBaseDiameter(rec.baseDiameter || 16);
-            setSelectedDiameter(rec.baseDiameter || 16);
-            setBaseHeight(rec.baseHeight || 10);
-            setMarkupPercent(rec.defaultMarkupPercent ?? 100);
-            setPortionsCount(rec.portionsCount || 8);
-            setFinishedWeightGrams(rec.finishedWeightGrams || 0);
+            setBaseDiameterInput(String(loadedDiam));
+            setSelectedDiameter(Math.min(30, loadedDiam));
+            setBaseHeightInput(String(rec.baseHeight || 10));
+            setMarkupInput(String(rec.defaultMarkupPercent ?? 100));
+            setPortionsInput(String(rec.portionsCount || 8));
+            setFinishedWeightInput(String(rec.finishedWeightGrams || 0));
             setComponents(
               rec.components.length > 0
                 ? rec.components.map((c) => ({
@@ -179,12 +222,13 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
   const liveRecipe = useMemo<RecipeWithDetails>(() => {
     return {
       id: recipeId ?? 0,
-      name: name || "Новий торт",
-      baseDiameter: baseDiameter || 16,
-      baseHeight: baseHeight || 10,
+      category,
+      name: name || (category === "pastry" ? "Нове тістечко" : "Новий торт"),
+      baseDiameter,
+      baseHeight,
       defaultMarkupPercent: markupPercent,
-      portionsCount: portionsCount || 8,
-      finishedWeightGrams: finishedWeightGrams || 0,
+      portionsCount,
+      finishedWeightGrams,
       createdAt: "",
       components: components.map((comp, cIdx) => ({
         id: cIdx + 1,
@@ -209,6 +253,7 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
     };
   }, [
     recipeId,
+    category,
     name,
     baseDiameter,
     baseHeight,
@@ -236,7 +281,32 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
     return calculateKbju(items, calc.estimatedFinishedWeightGrams, 150);
   }, [calc]);
 
-  const coeff = getDiameterCoefficient(selectedDiameter, baseDiameter || 16);
+  const coeff = getDiameterCoefficient(selectedDiameter, baseDiameter);
+
+  function handleCategorySwitch(nextCategory: RecipeCategory) {
+    if (nextCategory === category) return;
+    hapticImpact("light");
+    setCategory(nextCategory);
+
+    // For brand-new recipes, adjust untouched default parameters sensibly
+    if (!recipeId) {
+      if (nextCategory === "pastry") {
+        if (baseDiameterInput === "16") {
+          setBaseDiameterInput("6");
+          setSelectedDiameter(6);
+        }
+        if (baseHeightInput === "10") setBaseHeightInput("5");
+        if (portionsInput === "8") setPortionsInput("1");
+      } else {
+        if (baseDiameterInput === "6") {
+          setBaseDiameterInput("16");
+          setSelectedDiameter(16);
+        }
+        if (baseHeightInput === "5") setBaseHeightInput("10");
+        if (portionsInput === "1") setPortionsInput("8");
+      }
+    }
+  }
 
   function addComponent(presetName?: string) {
     hapticImpact("light");
@@ -323,8 +393,12 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
 
   async function handleSave() {
     if (!name.trim()) {
-      setNameError("Вкажіть назву торта або десерту");
-      showToast("Введіть назву торта", "error");
+      setNameError(
+        category === "pastry"
+          ? "Вкажіть назву тістечка"
+          : "Вкажіть назву торта або десерту"
+      );
+      showToast("Введіть назву рецепту", "error");
       setShowMetaSettings(true);
       return;
     }
@@ -332,14 +406,15 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
     setSaving(true);
     try {
       const payload = {
+        category,
         name: name.trim(),
-        baseDiameter: baseDiameter || 16,
-        baseHeight: baseHeight || 10,
+        baseDiameter,
+        baseHeight,
         defaultMarkupPercent: Number.isFinite(markupPercent)
           ? markupPercent
           : 100,
-        portionsCount: portionsCount || 8,
-        finishedWeightGrams: finishedWeightGrams || 0,
+        portionsCount,
+        finishedWeightGrams,
         components: components.map((c, idx) => ({
           name: c.name.trim() || `Шар ${idx + 1}`,
           sortOrder: idx,
@@ -387,11 +462,13 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
 
     setDeleting(true);
     try {
-      const res = await apiFetch(`/api/recipes/${recipeId}`, { method: "DELETE" });
+      const res = await apiFetch(`/api/recipes/${recipeId}`, {
+        method: "DELETE",
+      });
       if (!res.ok) throw new Error();
       hapticNotification("success");
       showToast("Техкарту видалено", "success");
-      router.push("/");
+      router.push(category === "pastry" ? "/?tab=pastry" : "/");
     } catch {
       hapticNotification("error");
       showToast("Не вдалося видалити техкарту", "error");
@@ -429,6 +506,8 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
     );
   }
 
+  const isPastry = category === "pastry";
+
   return (
     <div className="space-y-4 pb-6">
       {/* Top Action Bar */}
@@ -439,7 +518,7 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
           className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[13px] px-3 py-2 text-sm font-bold text-[var(--app-hint)] hover:bg-[var(--app-subtle)] hover:text-[var(--app-text)] active:scale-[0.97] transition-all cursor-pointer -ml-2"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.2} />
-          <span>Торти</span>
+          <span>{isPastry ? "Тістечка" : "Торти"}</span>
         </button>
 
         <div className="flex items-center gap-2">
@@ -468,11 +547,39 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
         </div>
       </div>
 
-      {/* Cake Name + Base Settings Card */}
+      {/* Cake / Pastry Category + Name + Base Settings Card */}
       <Card className="p-4.5 space-y-3.5">
+        {/* Category Switcher */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-[var(--app-subtle)] p-1 border border-[var(--app-border)]">
+          <button
+            type="button"
+            onClick={() => handleCategorySwitch("cake")}
+            className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-bold transition-all cursor-pointer ${
+              !isPastry
+                ? "bg-[var(--app-card)] text-[var(--app-accent)] shadow-[0_1px_4px_rgba(42,30,23,0.08)]"
+                : "text-[var(--app-hint)] hover:text-[var(--app-text)]"
+            }`}
+          >
+            <CakeSlice className="h-3.5 w-3.5" strokeWidth={2} />
+            <span>Торт</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleCategorySwitch("pastry")}
+            className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-bold transition-all cursor-pointer ${
+              isPastry
+                ? "bg-[var(--app-card)] text-[var(--app-accent)] shadow-[0_1px_4px_rgba(42,30,23,0.08)]"
+                : "text-[var(--app-hint)] hover:text-[var(--app-text)]"
+            }`}
+          >
+            <Croissant className="h-3.5 w-3.5" strokeWidth={2} />
+            <span>Тістечко</span>
+          </button>
+        </div>
+
         <div>
           <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--app-hint)] mb-1.5">
-            Назва торта / десерту
+            {isPastry ? "Назва тістечка / десерту" : "Назва торта / десерту"}
           </label>
           <Input
             value={name}
@@ -480,7 +587,11 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
               setName(e.target.value);
               if (nameError) setNameError("");
             }}
-            placeholder="Наприклад: Медовик класичний"
+            placeholder={
+              isPastry
+                ? "Наприклад: Мусове тістечко манго-маракуя"
+                : "Наприклад: Медовик класичний"
+            }
             error={nameError}
             className="text-[16px] font-bold tracking-[-0.01em]"
           />
@@ -509,18 +620,26 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
             <div>
               <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
-                Базовий діаметр
+                Базовий діаметр (1–30)
               </label>
               <Input
                 type="number"
                 inputMode="numeric"
-                min="6"
-                max="50"
-                value={baseDiameter}
+                min="1"
+                max="30"
+                value={baseDiameterInput}
                 onChange={(e) => {
-                  const val = Math.max(4, Number(e.target.value) || 16);
-                  setBaseDiameter(val);
-                  if (!recipeId) setSelectedDiameter(val);
+                  const raw = e.target.value;
+                  setBaseDiameterInput(raw);
+                  const parsed = Math.round(parseFloat(raw));
+                  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 30) {
+                    setSelectedDiameter(parsed);
+                  }
+                }}
+                onBlur={() => {
+                  const clamped = Math.min(30, Math.max(1, baseDiameter));
+                  setBaseDiameterInput(String(clamped));
+                  if (!recipeId) setSelectedDiameter(clamped);
                 }}
                 suffix="см"
                 className="tabular-nums"
@@ -535,8 +654,9 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
                 inputMode="numeric"
                 min="1"
                 max="40"
-                value={baseHeight}
-                onChange={(e) => setBaseHeight(Number(e.target.value) || 10)}
+                value={baseHeightInput}
+                onChange={(e) => setBaseHeightInput(e.target.value)}
+                onBlur={() => setBaseHeightInput(String(baseHeight))}
                 suffix="см"
                 className="tabular-nums"
               />
@@ -549,10 +669,9 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
                 type="number"
                 inputMode="decimal"
                 min="0"
-                value={markupPercent}
-                onChange={(e) =>
-                  setMarkupPercent(Math.max(0, Number(e.target.value) || 0))
-                }
+                value={markupInput}
+                onChange={(e) => setMarkupInput(e.target.value)}
+                onBlur={() => setMarkupInput(String(markupPercent))}
                 suffix="%"
                 className="tabular-nums"
               />
@@ -565,27 +684,25 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
                 type="number"
                 inputMode="numeric"
                 min="1"
-                value={portionsCount}
-                onChange={(e) =>
-                  setPortionsCount(Math.max(1, Number(e.target.value) || 8))
-                }
+                value={portionsInput}
+                onChange={(e) => setPortionsInput(e.target.value)}
+                onBlur={() => setPortionsInput(String(portionsCount))}
                 suffix="шт"
                 className="tabular-nums"
               />
             </div>
             <div className="col-span-2">
               <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
-                Вага готового торта (0 = автосума)
+                Вага готового виробу (0 = автосума)
               </label>
               <Input
                 type="number"
                 inputMode="numeric"
                 min="0"
-                value={finishedWeightGrams}
-                onChange={(e) =>
-                  setFinishedWeightGrams(
-                    Math.max(0, Number(e.target.value) || 0)
-                  )
+                value={finishedWeightInput}
+                onChange={(e) => setFinishedWeightInput(e.target.value)}
+                onBlur={() =>
+                  setFinishedWeightInput(String(finishedWeightGrams))
                 }
                 placeholder="0 (авто)"
                 suffix="г"
@@ -596,48 +713,13 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
         )}
       </Card>
 
-      {/* Sticky Quick Diameter Switcher */}
-      <div className="sticky top-[56px] md:top-2 z-20 -mx-4 px-4 py-3 bg-[var(--app-bg)]/92 backdrop-blur-xl border-y border-[var(--app-border)] md:mx-0 md:rounded-[20px] md:border md:bg-[var(--app-card)]/95 md:shadow-[var(--app-shadow-card)]">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-extrabold tracking-[-0.01em]">
-            Перерахунок під діаметр
-          </span>
-          <span className="rounded-full bg-[var(--app-accent-soft)] px-2.5 py-0.5 text-xs font-extrabold tabular-nums text-[var(--app-accent)]">
-            Ø {selectedDiameter} см · ×{coeff.toFixed(2)}
-          </span>
-        </div>
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {DIAMETERS.map((d) => {
-            const active = selectedDiameter === d;
-            const isBase = d === baseDiameter;
-            return (
-              <button
-                key={d}
-                type="button"
-                onClick={() => {
-                  hapticImpact("light");
-                  setSelectedDiameter(d);
-                }}
-                className={`relative shrink-0 min-w-[46px] h-11 min-h-[44px] rounded-[13px] px-3 text-sm font-bold tabular-nums transition-all active:scale-[0.95] cursor-pointer ${
-                  active
-                    ? "bg-[var(--app-accent)] text-white shadow-[0_3px_10px_rgba(200,90,50,0.28)]"
-                    : "bg-[var(--app-card)] text-[var(--app-text)] border border-[var(--app-border)] hover:border-[var(--app-border-strong)]"
-                }`}
-              >
-                {d}
-                {isBase && (
-                  <span
-                    className={`absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full ${
-                      active ? "bg-white" : "bg-[var(--app-accent)]"
-                    }`}
-                    title="Базовий діаметр"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {/* Sticky 1–30 cm Horizontal Auto-Centering Diameter Scroller */}
+      <DiameterScroller
+        selectedDiameter={selectedDiameter}
+        baseDiameter={baseDiameter}
+        coefficient={coeff}
+        onSelect={setSelectedDiameter}
+      />
 
       {/* Live Cost, Profit & Weight KPI Card */}
       <Card className="p-4.5 space-y-3.5">
@@ -709,8 +791,13 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
       <div className="space-y-3.5">
         <div className="flex items-center justify-between gap-2 pt-1">
           <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.06em] text-[var(--app-hint)]">
-            <Layers className="h-4 w-4 text-[var(--app-accent)]" strokeWidth={2} />
-            <span>Компоненти торта</span>
+            <Layers
+              className="h-4 w-4 text-[var(--app-accent)]"
+              strokeWidth={2}
+            />
+            <span>
+              {isPastry ? "Компоненти тістечка" : "Компоненти торта"}
+            </span>
           </h2>
           <Button
             type="button"
@@ -803,8 +890,8 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
                             )}
                             {selectedDiameter !== baseDiameter && (
                               <span className="font-bold text-[var(--app-accent)]">
-                                → {roundQuantity(scaledQty, unitType)} {recipeUnit} на Ø
-                                {selectedDiameter}
+                                → {roundQuantity(scaledQty, unitType)}{" "}
+                                {recipeUnit} на Ø{selectedDiameter}
                               </span>
                             )}
                           </div>
@@ -898,13 +985,13 @@ export function RecipeEditor({ recipeId }: RecipeEditorProps) {
         </div>
       </div>
 
-      {/* Consolidated Summary Table (Зведення по торту) */}
+      {/* Consolidated Summary Table */}
       {calc.aggregated.length > 0 && (
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-[var(--app-border)] bg-[var(--app-bg)]/60 px-4.5 py-3.5">
             <div>
               <h3 className="text-[15px] font-extrabold tracking-[-0.01em]">
-                Зведення по торту
+                {isPastry ? "Зведення по тістечку" : "Зведення по торту"}
               </h3>
               <p className="text-[11.5px] font-medium text-[var(--app-hint)]">
                 Загальна витрата кожного продукту на Ø {selectedDiameter} см

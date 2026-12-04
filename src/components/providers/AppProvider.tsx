@@ -71,17 +71,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshAccess = useCallback(async (): Promise<UserAccessInfo | null> => {
-    try {
-      const res = await apiFetch("/api/user/access", { cache: "no-store" });
-      if (!res.ok) return null;
-      const data = (await res.json()) as UserAccessInfo;
-      setAccess(data);
-      return data;
-    } catch {
-      return null;
-    } finally {
-      setAccessLoading(false);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await apiFetch("/api/user/access", { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as UserAccessInfo;
+          setAccess(data);
+          setAccessLoading(false);
+          return data;
+        }
+        if (res.status >= 400 && res.status < 500 && res.status !== 408) {
+          break;
+        }
+      } catch {
+        // transient network error, retry once
+      }
+      if (attempt === 0) {
+        await sleep(500);
+      }
     }
+    setAccessLoading(false);
+    return null;
   }, []);
 
   useEffect(() => {
@@ -206,8 +216,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     >
       {children}
 
-      {/* Floating artisanal toast notifications positioned safely above mobile bottom tab bar */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[60] flex flex-col items-center gap-2 px-4 md:bottom-6">
+      {/* Floating artisanal toast notifications at the top so they never cover buttons or bottom nav */}
+      <div className="pointer-events-none fixed inset-x-0 top-16 z-[60] flex flex-col items-center gap-2 px-4 md:top-5">
         {toasts.map((toast) => {
           const Icon =
             toast.type === "error"

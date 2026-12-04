@@ -425,7 +425,7 @@ export function KbjuCalculator({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1.5">
-                Оберіть торт
+                Оберіть рецепт
               </label>
               <select
                 value={selectedRecipeId}
@@ -442,6 +442,7 @@ export function KbjuCalculator({
                 {recipes.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name}
+                    {r.category === "pastry" ? " (тістечко)" : ""}
                   </option>
                 ))}
               </select>

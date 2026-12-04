@@ -3,9 +3,11 @@ import { z } from "zod";
 import { requireActiveAccess } from "@/lib/users";
 import { deleteProcurementPlan, updateProcurementPlan } from "@/lib/store";
 
+export const dynamic = "force-dynamic";
+
 const planItemSchema = z.object({
   recipe_id: z.coerce.number().int().positive(),
-  diameter: z.coerce.number().int().min(4).max(100),
+  diameter: z.coerce.number().int().min(1).max(100),
   quantity: z.coerce.number().int().min(1).max(1000),
 });
 

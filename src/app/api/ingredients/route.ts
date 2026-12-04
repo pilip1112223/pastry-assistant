@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requireActiveAccess } from "@/lib/users";
 import { createIngredient, listIngredients } from "@/lib/store";
 
+export const dynamic = "force-dynamic";
+
 const createIngredientSchema = z.object({
   name: z.string().trim().min(1, "Вкажіть назву продукту").max(200),
   unitType: z.enum(["weight", "volume", "piece"]).optional().default("weight"),

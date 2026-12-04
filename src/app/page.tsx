@@ -1,18 +1,27 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   CakeSlice,
   ChevronRight,
+  Croissant,
   Flame,
   Layers,
   Plus,
+  RefreshCw,
   Scale,
   Search,
   X,
 } from "lucide-react";
-import type { RecipeWithDetails } from "@/types/pastry";
+import type { RecipeCategory, RecipeWithDetails } from "@/types/pastry";
 import {
   calculateKbju,
   calculateRecipe,
@@ -36,19 +45,37 @@ function formatLayersLabel(count: number): string {
   return `${count} шарів`;
 }
 
-export default function RecipesListPage() {
+function RecipesListContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+
   const { currency, showToast } = useApp();
+  const [activeCategory, setActiveCategory] = useState<RecipeCategory>(
+    tabParam === "pastry" ? "pastry" : "cake"
+  );
   const [recipes, setRecipes] = useState<RecipeWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState("");
 
+  useEffect(() => {
+    if (tabParam === "pastry") {
+      setActiveCategory("pastry");
+    } else if (tabParam === "cake") {
+      setActiveCategory("cake");
+    }
+  }, [tabParam]);
+
   const loadRecipes = useCallback(async () => {
+    setLoadError(false);
     try {
       const res = await apiFetch("/api/recipes", { cache: "no-store" });
       if (!res.ok) throw new Error();
       const data = (await res.json()) as RecipeWithDetails[];
-      setRecipes(data);
+      setRecipes(Array.isArray(data) ? data : []);
     } catch {
+      setLoadError(true);
       showToast("Не вдалося завантажити рецепти", "error");
     } finally {
       setLoading(false);
@@ -59,36 +86,118 @@ export default function RecipesListPage() {
     loadRecipes();
   }, [loadRecipes]);
 
+  const cakeCount = useMemo(
+    () => recipes.filter((r) => (r.category ?? "cake") === "cake").length,
+    [recipes]
+  );
+  const pastryCount = useMemo(
+    () => recipes.filter((r) => r.category === "pastry").length,
+    [recipes]
+  );
+
+  const categoryRecipes = useMemo(
+    () =>
+      recipes.filter((r) => (r.category ?? "cake") === activeCategory),
+    [recipes, activeCategory]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return recipes;
-    return recipes.filter((r) => r.name.toLowerCase().includes(q));
-  }, [recipes, search]);
+    if (!q) return categoryRecipes;
+    return categoryRecipes.filter((r) => r.name.toLowerCase().includes(q));
+  }, [categoryRecipes, search]);
+
+  function handleSelectCategory(cat: RecipeCategory) {
+    hapticImpact("light");
+    setActiveCategory(cat);
+    setSearch("");
+    router.replace(cat === "pastry" ? "/?tab=pastry" : "/", { scroll: false });
+  }
+
+  const isPastry = activeCategory === "pastry";
+  const createHref = isPastry
+    ? "/recipes/new?category=pastry"
+    : "/recipes/new?category=cake";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Page Header */}
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-[22px] sm:text-2xl font-extrabold tracking-[-0.025em]">
-            Мої торти
+            {isPastry ? "Мої тістечка" : "Мої торти"}
           </h1>
           <p className="mt-0.5 text-xs font-medium text-[var(--app-hint)]">
-            {recipes.length > 0
-              ? `Збережено техкарт: ${recipes.length}`
+            {categoryRecipes.length > 0
+              ? `Збережено техкарт: ${categoryRecipes.length}`
+              : isPastry
+              ? "Порційні десерти, собівартість і КБЖВ"
               : "Техкарти, собівартість і перерахунок форм"}
           </p>
         </div>
-        <Link href="/recipes/new" onClick={() => hapticImpact("light")}>
+        <Link href={createHref} onClick={() => hapticImpact("light")}>
           <Button size="sm" className="px-4">
             <Plus className="h-4 w-4" strokeWidth={2.3} />
-            <span>Новий торт</span>
+            <span>{isPastry ? "Нове тістечко" : "Новий торт"}</span>
           </Button>
         </Link>
       </div>
 
+      {/* Category Switcher: Торти | Тістечка */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-[18px] bg-[var(--app-subtle)] p-1.5 border border-[var(--app-border)]">
+        <button
+          type="button"
+          onClick={() => handleSelectCategory("cake")}
+          className={`flex min-h-[44px] items-center justify-center gap-2 rounded-[13px] py-2 text-[13.5px] font-bold transition-all active:scale-[0.98] cursor-pointer ${
+            !isPastry
+              ? "bg-[var(--app-card)] text-[var(--app-accent)] shadow-[0_2px_8px_rgba(42,30,23,0.08)]"
+              : "text-[var(--app-hint)] hover:text-[var(--app-text)]"
+          }`}
+        >
+          <CakeSlice
+            className="h-4 w-4"
+            strokeWidth={!isPastry ? 2.2 : 1.85}
+          />
+          <span>Торти</span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+              !isPastry
+                ? "bg-[var(--app-accent-soft)] text-[var(--app-accent)]"
+                : "bg-[var(--app-card)]/70 text-[var(--app-hint)]"
+            }`}
+          >
+            {cakeCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSelectCategory("pastry")}
+          className={`flex min-h-[44px] items-center justify-center gap-2 rounded-[13px] py-2 text-[13.5px] font-bold transition-all active:scale-[0.98] cursor-pointer ${
+            isPastry
+              ? "bg-[var(--app-card)] text-[var(--app-accent)] shadow-[0_2px_8px_rgba(42,30,23,0.08)]"
+              : "text-[var(--app-hint)] hover:text-[var(--app-text)]"
+          }`}
+        >
+          <Croissant
+            className="h-4 w-4"
+            strokeWidth={isPastry ? 2.2 : 1.85}
+          />
+          <span>Тістечка</span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+              isPastry
+                ? "bg-[var(--app-accent-soft)] text-[var(--app-accent)]"
+                : "bg-[var(--app-card)]/70 text-[var(--app-hint)]"
+            }`}
+          >
+            {pastryCount}
+          </span>
+        </button>
+      </div>
+
       {/* Search Bar */}
-      {recipes.length > 0 && (
+      {categoryRecipes.length > 0 && (
         <div className="relative">
           <Search
             className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--app-hint)]"
@@ -97,7 +206,11 @@ export default function RecipesListPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Пошук за назвою торта..."
+            placeholder={
+              isPastry
+                ? "Пошук за назвою тістечка..."
+                : "Пошук за назвою торта..."
+            }
             className="pl-10 pr-11"
           />
           {search && (
@@ -134,28 +247,54 @@ export default function RecipesListPage() {
             </Card>
           ))}
         </div>
-      ) : recipes.length === 0 ? (
+      ) : loadError && recipes.length === 0 ? (
+        <Card className="p-8 text-center space-y-3">
+          <p className="text-sm font-bold">Не вдалося завантажити рецепти</p>
+          <p className="text-xs text-[var(--app-hint)]">
+            Перевірте інтернет-з&apos;єднання та спробуйте ще раз.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setLoading(true);
+              loadRecipes();
+            }}
+          >
+            <RefreshCw className="h-4 w-4" />
+            <span>Спробувати знову</span>
+          </Button>
+        </Card>
+      ) : categoryRecipes.length === 0 ? (
         <Card className="p-8 sm:p-10 text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-[22px] bg-[var(--app-accent-soft)] text-[var(--app-accent)] shadow-[inset_0_0_0_1px_rgba(200,90,50,0.14)]">
-            <CakeSlice className="h-8 w-8" strokeWidth={1.7} />
+            {isPastry ? (
+              <Croissant className="h-8 w-8" strokeWidth={1.7} />
+            ) : (
+              <CakeSlice className="h-8 w-8" strokeWidth={1.7} />
+            )}
           </div>
           <h2 className="text-[17px] font-extrabold tracking-[-0.015em]">
-            Поки немає жодного торта
+            {isPastry
+              ? "Поки немає жодного тістечка"
+              : "Поки немає жодного торта"}
           </h2>
           <p className="mx-auto mt-2 max-w-sm text-[13px] text-[var(--app-hint)] leading-relaxed">
-            Створіть першу техкарту по шарах (бісквіт, крем, начинка), а
-            застосунок автоматично порахує собівартість, КБЖВ та вагу під
-            будь-який діаметр.
+            {isPastry
+              ? "Створіть першу техкарту для еклерів, тарталеток, шу, капкейків чи мусових тістечок — із собівартістю, КБЖВ та перерахунком під будь-який діаметр від 1 до 30 см."
+              : "Створіть першу техкарту по шарах (бісквіт, крем, начинка), а застосунок автоматично порахує собівартість, КБЖВ та вагу під будь-який діаметр."}
           </p>
           <div className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
             <Link
-              href="/recipes/new"
+              href={createHref}
               onClick={() => hapticImpact("light")}
               className="sm:w-auto"
             >
               <Button className="w-full sm:w-auto px-6">
                 <Plus className="h-4 w-4" strokeWidth={2.3} />
-                <span>Додати перший торт</span>
+                <span>
+                  {isPastry ? "Додати перше тістечко" : "Додати перший торт"}
+                </span>
               </Button>
             </Link>
             <Link
@@ -280,5 +419,21 @@ export default function RecipesListPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function RecipesListPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="space-y-4">
+          <div className="h-12 rounded-[18px] skeleton-shimmer" />
+          <div className="h-14 rounded-[18px] skeleton-shimmer" />
+          <div className="h-44 rounded-[20px] skeleton-shimmer" />
+        </div>
+      }
+    >
+      <RecipesListContent />
+    </Suspense>
   );
 }

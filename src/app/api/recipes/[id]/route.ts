@@ -3,9 +3,12 @@ import { z } from "zod";
 import { requireActiveAccess } from "@/lib/users";
 import { deleteRecipe, getRecipeById, updateRecipe } from "@/lib/store";
 
+export const dynamic = "force-dynamic";
+
 const recipeSchema = z.object({
-  name: z.string().trim().min(1, "Вкажіть назву торта").max(200),
-  baseDiameter: z.coerce.number().int().min(4).max(100).default(16),
+  category: z.enum(["cake", "pastry"]).optional(),
+  name: z.string().trim().min(1, "Вкажіть назву рецепту").max(200),
+  baseDiameter: z.coerce.number().int().min(1).max(100).default(16),
   baseHeight: z.coerce.number().int().min(1).max(60).default(10),
   defaultMarkupPercent: z.coerce.number().min(0).max(10000).default(100),
   portionsCount: z.coerce.number().int().min(1).max(500).default(8),

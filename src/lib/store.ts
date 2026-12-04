@@ -14,6 +14,7 @@ import type {
   IngredientUnitType,
   ProcurementPlan,
   ProcurementPlanItem,
+  RecipeCategory,
   RecipeInput,
   RecipeWithDetails,
 } from "@/types/pastry";
@@ -21,6 +22,20 @@ import type {
 function normalizeUnitType(value?: string | null): IngredientUnitType {
   if (value === "volume" || value === "piece") return value;
   return "weight";
+}
+
+function normalizeRecipeCategory(value?: string | null): RecipeCategory {
+  if (value === "pastry") return "pastry";
+  return "cake";
+}
+
+function safeIso(value: Date | string | null | undefined): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string" && value) {
+    const d = new Date(value);
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  return new Date().toISOString();
 }
 
 /**
@@ -37,6 +52,7 @@ interface LocalDbData {
   recipes: Array<{
     id: number;
     userId: string;
+    category: RecipeCategory;
     name: string;
     baseDiameter: number;
     baseHeight: number;
@@ -98,6 +114,7 @@ function readLocalDb(): LocalDbData {
       recipes: (parsed.recipes ?? []).map((r) => ({
         ...r,
         userId: r.userId || "legacy",
+        category: normalizeRecipeCategory(r.category),
       })),
       procurementPlans: (parsed.procurementPlans ?? []).map((p) => ({
         ...p,
@@ -121,6 +138,7 @@ function hydrateLocalRecipe(
   return {
     id: raw.id,
     userId: raw.userId,
+    category: normalizeRecipeCategory(raw.category),
     name: raw.name,
     baseDiameter: raw.baseDiameter,
     baseHeight: raw.baseHeight,
@@ -179,13 +197,13 @@ export async function listIngredients(userId: string): Promise<Ingredient[]> {
     userId: r.userId,
     name: r.name,
     unitType: normalizeUnitType(r.unitType),
-    pricePerKg: r.pricePerKg,
-    unitWeightGrams: r.unitWeightGrams,
-    calories100g: r.calories100g,
-    protein100g: r.protein100g,
-    fat100g: r.fat100g,
-    carbs100g: r.carbs100g,
-    updatedAt: r.updatedAt.toISOString(),
+    pricePerKg: Number(r.pricePerKg) || 0,
+    unitWeightGrams: Number(r.unitWeightGrams) || 0,
+    calories100g: Number(r.calories100g) || 0,
+    protein100g: Number(r.protein100g) || 0,
+    fat100g: Number(r.fat100g) || 0,
+    carbs100g: Number(r.carbs100g) || 0,
+    updatedAt: safeIso(r.updatedAt),
   }));
 }
 
@@ -451,13 +469,13 @@ export async function listRecipes(
         userId: i.userId,
         name: i.name,
         unitType: normalizeUnitType(i.unitType),
-        pricePerKg: i.pricePerKg,
-        unitWeightGrams: i.unitWeightGrams,
-        calories100g: i.calories100g,
-        protein100g: i.protein100g,
-        fat100g: i.fat100g,
-        carbs100g: i.carbs100g,
-        updatedAt: i.updatedAt.toISOString(),
+        pricePerKg: Number(i.pricePerKg) || 0,
+        unitWeightGrams: Number(i.unitWeightGrams) || 0,
+        calories100g: Number(i.calories100g) || 0,
+        protein100g: Number(i.protein100g) || 0,
+        fat100g: Number(i.fat100g) || 0,
+        carbs100g: Number(i.carbs100g) || 0,
+        updatedAt: safeIso(i.updatedAt),
       },
     ])
   );
@@ -479,13 +497,14 @@ export async function listRecipes(
   return recipeRows.map((r) => ({
     id: r.id,
     userId: r.userId,
+    category: normalizeRecipeCategory(r.category),
     name: r.name,
-    baseDiameter: r.baseDiameter,
-    baseHeight: r.baseHeight,
-    defaultMarkupPercent: r.defaultMarkupPercent,
-    portionsCount: r.portionsCount,
-    finishedWeightGrams: r.finishedWeightGrams,
-    createdAt: r.createdAt.toISOString(),
+    baseDiameter: Number(r.baseDiameter) || 16,
+    baseHeight: Number(r.baseHeight) || 10,
+    defaultMarkupPercent: Number(r.defaultMarkupPercent) ?? 100,
+    portionsCount: Number(r.portionsCount) || 8,
+    finishedWeightGrams: Number(r.finishedWeightGrams) || 0,
+    createdAt: safeIso(r.createdAt),
     components: (compsByRecipe.get(r.id) ?? []).map((comp) => ({
       id: comp.id,
       recipeId: comp.recipeId,
@@ -499,7 +518,7 @@ export async function listRecipes(
             id: ci.id,
             componentId: ci.componentId,
             ingredientId: ci.ingredientId,
-            baseGrams: ci.baseGrams,
+            baseGrams: Number(ci.baseGrams) || 0,
             ingredient: ing,
           };
         })
@@ -520,6 +539,9 @@ export async function createRecipe(
   userId: string,
   input: RecipeInput
 ): Promise<RecipeWithDetails> {
+  const category = normalizeRecipeCategory(input.category);
+  const defaultDiam = category === "pastry" ? 6 : 16;
+
   if (!hasValidDatabaseUrl()) {
     const data = readLocalDb();
     const ownedIngIds = new Set(
@@ -529,11 +551,12 @@ export async function createRecipe(
     const createdRaw: LocalDbData["recipes"][number] = {
       id: recipeId,
       userId,
+      category,
       name: input.name.trim(),
-      baseDiameter: input.baseDiameter || 16,
-      baseHeight: input.baseHeight || 10,
+      baseDiameter: input.baseDiameter || defaultDiam,
+      baseHeight: input.baseHeight || (category === "pastry" ? 5 : 10),
       defaultMarkupPercent: input.defaultMarkupPercent ?? 100,
-      portionsCount: input.portionsCount || 8,
+      portionsCount: input.portionsCount || (category === "pastry" ? 1 : 8),
       finishedWeightGrams: input.finishedWeightGrams || 0,
       createdAt: new Date().toISOString(),
       components: (input.components ?? []).map((comp, idx) => {
@@ -575,11 +598,12 @@ export async function createRecipe(
     .insert(recipes)
     .values({
       userId,
+      category,
       name: input.name.trim(),
-      baseDiameter: input.baseDiameter || 16,
-      baseHeight: input.baseHeight || 10,
+      baseDiameter: input.baseDiameter || defaultDiam,
+      baseHeight: input.baseHeight || (category === "pastry" ? 5 : 10),
       defaultMarkupPercent: input.defaultMarkupPercent ?? 100,
-      portionsCount: input.portionsCount || 8,
+      portionsCount: input.portionsCount || (category === "pastry" ? 1 : 8),
       finishedWeightGrams: input.finishedWeightGrams || 0,
     })
     .returning();
@@ -619,6 +643,8 @@ export async function updateRecipe(
   id: number,
   input: RecipeInput
 ): Promise<RecipeWithDetails | null> {
+  const category = normalizeRecipeCategory(input.category);
+
   if (!hasValidDatabaseUrl()) {
     const data = readLocalDb();
     const idx = data.recipes.findIndex(
@@ -632,6 +658,7 @@ export async function updateRecipe(
     const existing = data.recipes[idx];
     data.recipes[idx] = {
       ...existing,
+      category: input.category ? category : existing.category,
       name: input.name.trim(),
       baseDiameter: input.baseDiameter || 16,
       baseHeight: input.baseHeight || 10,
@@ -669,6 +696,7 @@ export async function updateRecipe(
   const [updated] = await db
     .update(recipes)
     .set({
+      ...(input.category ? { category } : {}),
       name: input.name.trim(),
       baseDiameter: input.baseDiameter || 16,
       baseHeight: input.baseHeight || 10,

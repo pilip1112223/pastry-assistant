@@ -483,7 +483,9 @@ export function PanRecalculator({ recipes }: PanRecalculatorProps) {
             >
               {recipes.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.name} (база Ø {r.baseDiameter} см)
+                  {r.name}
+                  {r.category === "pastry" ? " (тістечко)" : ""} (база Ø{" "}
+                  {r.baseDiameter} см)
                 </option>
               ))}
             </select>

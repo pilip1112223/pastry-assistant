@@ -9,7 +9,11 @@ import {
   boolean,
   index,
 } from "drizzle-orm/pg-core";
-import type { IngredientUnitType, ProcurementPlanItem } from "@/types/pastry";
+import type {
+  IngredientUnitType,
+  ProcurementPlanItem,
+  RecipeCategory,
+} from "@/types/pastry";
 
 export const users = pgTable(
   "users",
@@ -75,6 +79,10 @@ export const recipes = pgTable(
   {
     id: serial("id").primaryKey(),
     userId: text("user_id").notNull().default("legacy"),
+    category: text("category")
+      .$type<RecipeCategory>()
+      .notNull()
+      .default("cake"),
     name: text("name").notNull(),
     baseDiameter: integer("base_diameter").notNull().default(16),
     baseHeight: integer("base_height").notNull().default(10),
@@ -87,7 +95,10 @@ export const recipes = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("recipes_user_id_idx").on(table.userId)]
+  (table) => [
+    index("recipes_user_id_idx").on(table.userId),
+    index("recipes_user_id_category_idx").on(table.userId, table.category),
+  ]
 );
 
 export const recipeComponents = pgTable("recipe_components", {
