@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 const recipeSchema = z.object({
   category: z.enum(["cake", "pastry"]).optional().default("cake"),
   name: z.string().trim().min(1, "Вкажіть назву рецепту").max(200),
+  notes: z.string().max(5000).optional().default(""),
   baseDiameter: z.coerce.number().int().min(1).max(100).default(16),
   baseHeight: z.coerce.number().int().min(1).max(60).default(10),
   defaultMarkupPercent: z.coerce.number().min(0).max(10000).default(100),

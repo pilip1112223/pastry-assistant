@@ -172,6 +172,36 @@ export default function ProcurementPage() {
     });
   }
 
+  function updateItemDiameter(index: number, newDiameter: number) {
+    hapticImpact("light");
+    setItems((prev) => {
+      const target = prev[index];
+      if (!target || target.diameter === newDiameter) return prev;
+      const dupIdx = prev.findIndex(
+        (item, i) =>
+          i !== index &&
+          item.recipe_id === target.recipe_id &&
+          item.diameter === newDiameter
+      );
+      const copy = [...prev];
+      if (dupIdx >= 0) {
+        copy[dupIdx] = {
+          ...copy[dupIdx],
+          quantity: copy[dupIdx].quantity + target.quantity,
+        };
+        copy.splice(index, 1);
+      } else {
+        copy[index] = { ...target, diameter: newDiameter };
+      }
+      return copy;
+    });
+  }
+
+  function removeItem(index: number) {
+    hapticImpact("light");
+    setItems((prev) => prev.filter((_, i) => i !== index));
+  }
+
   function toggleChecked(ingredientId: number) {
     hapticImpact("light");
     const exists = checkedIds.includes(ingredientId);
@@ -182,7 +212,9 @@ export default function ProcurementPage() {
   }
 
   async function handleSavePlan() {
+    if (saving) return;
     setSaving(true);
+    const wasEditing = activePlanId !== null;
     try {
       const payload = {
         name: planName.trim() || "Список закупівлі",
@@ -209,7 +241,10 @@ export default function ProcurementPage() {
           ? prev.map((p) => (p.id === data.id ? data : p))
           : [data, ...prev];
       });
-      showToast("План закупівлі збережено", "success");
+      showToast(
+        wasEditing ? "Зміни збережено" : "План закупівлі створено",
+        "success"
+      );
     } catch {
       hapticNotification("error");
       showToast("Не вдалося зберегти закупівлю", "error");
@@ -502,26 +537,39 @@ export default function ProcurementPage() {
               <span>Додати до списку закупівлі</span>
             </Button>
 
-            {/* Selected Cakes List */}
+            {/* Selected Recipes List */}
             {items.length > 0 && (
               <div className="space-y-2 border-t border-[var(--app-border)] pt-3.5">
                 <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--app-hint)]">
-                  Обрані торти ({summary.totalCakesCount} шт)
+                  Обрані вироби ({summary.totalCakesCount} шт)
                 </div>
                 {items.map((item, idx) => {
                   const rec = recipeMap.get(item.recipe_id);
                   if (!rec) return null;
                   return (
                     <div
-                      key={`${item.recipe_id}-${item.diameter}`}
-                      className="flex items-center justify-between gap-2 rounded-[15px] bg-[var(--app-bg)] border border-[var(--app-border)] px-3.5 py-2.5"
+                      key={`${item.recipe_id}-${item.diameter}-${idx}`}
+                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-[15px] bg-[var(--app-bg)] border border-[var(--app-border)] px-3.5 py-2.5"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="truncate text-[14px] font-bold">
                           {rec.name}
                         </div>
-                        <div className="text-xs font-medium text-[var(--app-hint)] tabular-nums">
-                          Діаметр {item.diameter} см
+                        <div className="mt-1 flex items-center gap-1.5">
+                          <select
+                            value={item.diameter}
+                            onChange={(e) =>
+                              updateItemDiameter(idx, Number(e.target.value))
+                            }
+                            aria-label={`Діаметр для ${rec.name}`}
+                            className="app-input h-8 rounded-[10px] px-2 text-xs font-bold tabular-nums bg-[var(--app-card)]"
+                          >
+                            {DIAMETERS.map((d) => (
+                              <option key={d} value={d}>
+                                Ø {d} см
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       </div>
 
@@ -544,6 +592,14 @@ export default function ProcurementPage() {
                           className="flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-[12px] bg-[var(--app-card)] border border-[var(--app-border)] hover:border-[var(--app-border-strong)] cursor-pointer active:scale-95 transition-all"
                         >
                           <Plus className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(idx)}
+                          aria-label="Прибрати зі списку"
+                          className="flex h-11 w-10 min-h-[44px] items-center justify-center rounded-[12px] text-[var(--app-hint)] hover:bg-[var(--app-danger-soft)] hover:text-[var(--app-danger)] cursor-pointer active:scale-95 transition-all"
+                        >
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>

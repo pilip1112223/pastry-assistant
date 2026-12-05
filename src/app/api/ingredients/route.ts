@@ -9,6 +9,8 @@ const createIngredientSchema = z.object({
   name: z.string().trim().min(1, "Вкажіть назву продукту").max(200),
   unitType: z.enum(["weight", "volume", "piece"]).optional().default("weight"),
   pricePerKg: z.coerce.number().min(0, "Ціна не може бути від'ємною"),
+  packAmount: z.coerce.number().min(0).optional().default(0),
+  packPrice: z.coerce.number().min(0).optional().default(0),
   unitWeightGrams: z.coerce.number().min(0).optional().default(0),
   calories100g: z.coerce.number().min(0).optional().default(0),
   protein100g: z.coerce.number().min(0).optional().default(0),

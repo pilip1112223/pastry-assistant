@@ -63,10 +63,12 @@ export function IngredientFormModal({
     if (editing) {
       setName(editing.name);
       setUnitType(editing.unitType ?? "weight");
-      setPriceMode("unit");
-      setDirectPriceInput(String(editing.pricePerKg));
-      setPackPrice("");
-      setPackAmount("");
+      const hasPack =
+        (editing.packAmount ?? 0) > 0 && (editing.packPrice ?? 0) > 0;
+      setPriceMode(hasPack ? "pack" : "unit");
+      setDirectPriceInput(String(editing.pricePerKg ?? 0));
+      setPackPrice(hasPack ? String(editing.packPrice) : "");
+      setPackAmount(hasPack ? String(editing.packAmount) : "");
       setUnitWeightGrams(
         editing.unitWeightGrams > 0 ? String(editing.unitWeightGrams) : ""
       );
@@ -114,6 +116,7 @@ export function IngredientFormModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     if (!name.trim()) {
       setNameError("Вкажіть назву продукту");
       showToast("Введіть назву продукту", "error");
@@ -122,10 +125,21 @@ export function IngredientFormModal({
 
     setSaving(true);
     try {
+      const parsedPackAmount =
+        priceMode === "pack"
+          ? Math.max(0, parseFloat(packAmount.replace(",", ".")) || 0)
+          : 0;
+      const parsedPackPrice =
+        priceMode === "pack"
+          ? Math.max(0, parseFloat(packPrice.replace(",", ".")) || 0)
+          : 0;
+
       const payload = {
         name: name.trim(),
         unitType,
         pricePerKg: computedUnitPrice,
+        packAmount: parsedPackAmount,
+        packPrice: parsedPackPrice,
         unitWeightGrams:
           unitType === "piece"
             ? Math.max(0, parseFloat(unitWeightGrams.replace(",", ".")) || 0)
@@ -155,7 +169,7 @@ export function IngredientFormModal({
       hapticNotification("success");
       showToast(
         editing
-          ? "Продукт оновлено — техкарти перераховано"
+          ? "Зміни збережено — техкарти перераховано"
           : "Продукт додано на склад",
         "success"
       );

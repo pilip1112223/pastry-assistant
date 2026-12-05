@@ -16,7 +16,7 @@ const updatePlanSchema = z.object({
   itemsJson: z.array(planItemSchema).optional(),
 });
 
-export async function PATCH(
+async function handlePlanUpdate(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -49,12 +49,26 @@ export async function PATCH(
     }
     return NextResponse.json(updated);
   } catch (error) {
-    console.error("PATCH /api/procurement/[id] error:", error);
+    console.error("UPDATE /api/procurement/[id] error:", error);
     return NextResponse.json(
       { error: "Не вдалося оновити план закупівлі" },
       { status: 500 }
     );
   }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  return handlePlanUpdate(request, context);
+}
+
+export async function PUT(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  return handlePlanUpdate(request, context);
 }
 
 export async function DELETE(

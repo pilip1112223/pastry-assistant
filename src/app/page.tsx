@@ -13,12 +13,15 @@ import {
   CakeSlice,
   ChevronRight,
   Croissant,
+  FileText,
   Flame,
   Layers,
+  Pencil,
   Plus,
   RefreshCw,
   Scale,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import type { RecipeCategory, RecipeWithDetails } from "@/types/pastry";
@@ -29,7 +32,7 @@ import {
   formatWeight,
 } from "@/lib/calculations";
 import { apiFetch } from "@/lib/api-client";
-import { hapticImpact } from "@/lib/telegram";
+import { hapticImpact, hapticNotification } from "@/lib/telegram";
 import { useApp } from "@/components/providers/AppProvider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -58,6 +61,7 @@ function RecipesListContent() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState("");
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   useEffect(() => {
     if (tabParam === "pastry") {
@@ -112,6 +116,28 @@ function RecipesListContent() {
     setActiveCategory(cat);
     setSearch("");
     router.replace(cat === "pastry" ? "/?tab=pastry" : "/", { scroll: false });
+  }
+
+  async function handleDeleteRecipe(recipe: RecipeWithDetails) {
+    if (deletingId !== null) return;
+    hapticImpact("medium");
+    if (!window.confirm(`Видалити техкарту «${recipe.name}»?`)) return;
+
+    setDeletingId(recipe.id);
+    try {
+      const res = await apiFetch(`/api/recipes/${recipe.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error();
+      hapticNotification("success");
+      setRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
+      showToast("Техкарту видалено", "success");
+    } catch {
+      hapticNotification("error");
+      showToast("Не вдалося видалити техкарту", "error");
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   const isPastry = activeCategory === "pastry";
@@ -346,13 +372,15 @@ function RecipesListContent() {
               : null;
 
             return (
-              <Link
+              <Card
                 key={recipe.id}
-                href={`/recipes/${recipe.id}`}
-                onClick={() => hapticImpact("light")}
-                className="block group"
+                className="app-card-interactive p-4.5 h-full flex flex-col justify-between gap-3.5"
               >
-                <Card className="app-card-interactive p-4.5 h-full flex flex-col justify-between gap-4">
+                <Link
+                  href={`/recipes/${recipe.id}`}
+                  onClick={() => hapticImpact("light")}
+                  className="block group space-y-3.5 flex-1"
+                >
                   {/* Top: Title + Structured Badges */}
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -383,9 +411,19 @@ function RecipesListContent() {
                         </span>
                       )}
                     </div>
+
+                    {recipe.notes && recipe.notes.trim().length > 0 && (
+                      <p className="mt-2.5 flex items-center gap-1.5 text-xs text-[var(--app-hint)] line-clamp-1">
+                        <FileText
+                          className="h-3.5 w-3.5 shrink-0 text-[var(--app-accent)]/75"
+                          strokeWidth={1.9}
+                        />
+                        <span className="truncate">{recipe.notes.trim()}</span>
+                      </p>
+                    )}
                   </div>
 
-                  {/* Bottom: Structured Financial Strip */}
+                  {/* Financial Strip */}
                   <div className="grid grid-cols-3 gap-2 rounded-[15px] bg-[var(--app-bg)] p-2.5 border border-[var(--app-border)]/80">
                     <div className="px-1">
                       <div className="text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--app-hint)]">
@@ -412,8 +450,45 @@ function RecipesListContent() {
                       </div>
                     </div>
                   </div>
-                </Card>
-              </Link>
+                </Link>
+
+                {/* Card Actions: Edit + Delete */}
+                <div className="flex items-center gap-2 border-t border-[var(--app-border)]/80 pt-3">
+                  <Link
+                    href={`/recipes/${recipe.id}?edit=1`}
+                    onClick={() => hapticImpact("light")}
+                    className="flex-1"
+                  >
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="w-full min-h-[44px]"
+                    >
+                      <Pencil
+                        className="h-3.5 w-3.5 text-[var(--app-accent)]"
+                        strokeWidth={2.1}
+                      />
+                      <span>Редагувати</span>
+                    </Button>
+                  </Link>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Видалити техкарту"
+                    title="Видалити техкарту"
+                    disabled={deletingId === recipe.id}
+                    onClick={() => handleDeleteRecipe(recipe)}
+                    className="hover:bg-[var(--app-danger-soft)] shrink-0"
+                  >
+                    <Trash2
+                      className="h-4 w-4 text-[var(--app-danger)]"
+                      strokeWidth={1.9}
+                    />
+                  </Button>
+                </div>
+              </Card>
             );
           })}
         </div>

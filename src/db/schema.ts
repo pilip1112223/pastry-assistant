@@ -62,6 +62,8 @@ export const ingredients = pgTable(
       .notNull()
       .default("weight"),
     pricePerKg: doublePrecision("price_per_kg").notNull().default(0),
+    packAmount: doublePrecision("pack_amount").notNull().default(0),
+    packPrice: doublePrecision("pack_price").notNull().default(0),
     unitWeightGrams: doublePrecision("unit_weight_grams").notNull().default(0),
     calories100g: doublePrecision("calories_100g").notNull().default(0),
     protein100g: doublePrecision("protein_100g").notNull().default(0),
@@ -84,6 +86,7 @@ export const recipes = pgTable(
       .notNull()
       .default("cake"),
     name: text("name").notNull(),
+    notes: text("notes").notNull().default(""),
     baseDiameter: integer("base_diameter").notNull().default(16),
     baseHeight: integer("base_height").notNull().default(10),
     defaultMarkupPercent: doublePrecision("default_markup_percent")

@@ -12,7 +12,11 @@ import {
   X,
 } from "lucide-react";
 import type { Ingredient } from "@/types/pastry";
-import { formatMoney, getPriceUnitLabel } from "@/lib/calculations";
+import {
+  formatMoney,
+  getPriceUnitLabel,
+  getRecipeUnitLabel,
+} from "@/lib/calculations";
 import { apiFetch } from "@/lib/api-client";
 import { hapticImpact, hapticNotification } from "@/lib/telegram";
 import { useApp } from "@/components/providers/AppProvider";
@@ -214,6 +218,9 @@ export default function IngredientsPage() {
               item.fat100g > 0 ||
               item.carbs100g > 0;
             const priceUnit = getPriceUnitLabel(item.unitType);
+            const recipeUnit = getRecipeUnitLabel(item.unitType);
+            const hasPack =
+              (item.packAmount ?? 0) > 0 && (item.packPrice ?? 0) > 0;
 
             return (
               <Card
@@ -228,6 +235,12 @@ export default function IngredientsPage() {
                     <span className="inline-flex items-center rounded-full bg-[var(--app-accent-soft)] px-2.5 py-0.5 text-[12px] font-extrabold tabular-nums text-[var(--app-accent)]">
                       {formatMoney(item.pricePerKg, currency)} / {priceUnit}
                     </span>
+                    {hasPack && (
+                      <span className="inline-flex items-center rounded-full bg-[var(--app-subtle)] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--app-hint)]">
+                        Упаковка: {item.packAmount} {recipeUnit} ·{" "}
+                        {formatMoney(item.packPrice, currency)}
+                      </span>
+                    )}
                     {item.unitType === "piece" && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-warning-soft)] px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[var(--app-warning)]">
                         <Scale className="h-3 w-3" strokeWidth={2} />
@@ -247,24 +260,30 @@ export default function IngredientsPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="icon"
+                    variant="secondary"
+                    size="sm"
                     aria-label="Редагувати"
+                    title="Редагувати продукт"
                     onClick={() => openEdit(item)}
+                    className="min-h-[44px] min-w-[44px] px-2.5 sm:px-3"
                   >
                     <Pencil
-                      className="h-4 w-4 text-[var(--app-hint)]"
-                      strokeWidth={1.9}
+                      className="h-4 w-4 text-[var(--app-accent)]"
+                      strokeWidth={2}
                     />
+                    <span className="hidden sm:inline text-xs font-bold">
+                      Редагувати
+                    </span>
                   </Button>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     aria-label="Видалити"
+                    title="Видалити продукт"
                     disabled={deletingId === item.id}
                     onClick={() => handleDelete(item)}
                     className="hover:bg-[var(--app-danger-soft)]"

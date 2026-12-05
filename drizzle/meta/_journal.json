@@ -29,6 +29,13 @@
       "when": 1764190000000,
       "tag": "0003_recipe_category",
       "breakpoints": false
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1764200000000,
+      "tag": "0004_recipe_notes_and_pack_fields",
+      "breakpoints": false
     }
   ]
 }

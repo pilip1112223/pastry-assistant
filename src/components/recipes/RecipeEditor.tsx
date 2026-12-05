@@ -6,18 +6,22 @@ import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUp,
   CakeSlice,
   ChevronDown,
   ChevronUp,
   Croissant,
+  FileText,
   Flame,
   Layers,
+  Pencil,
   Plus,
   Save,
   Scale,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import type {
   Ingredient,
@@ -75,14 +79,20 @@ function makeKey() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+type PickerTarget =
+  | { mode: "add"; compKey: string }
+  | { mode: "replace"; compKey: string; lineKey: string };
+
 interface RecipeEditorProps {
   recipeId?: number;
   initialCategory?: RecipeCategory;
+  initialEditing?: boolean;
 }
 
 export function RecipeEditor({
   recipeId,
   initialCategory = "cake",
+  initialEditing = false,
 }: RecipeEditorProps) {
   const router = useRouter();
   const { currency, showToast } = useApp();
@@ -94,12 +104,19 @@ export function RecipeEditor({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [isEditing, setIsEditing] = useState<boolean>(
+    !recipeId || Boolean(initialEditing)
+  );
+  const [savedSnapshot, setSavedSnapshot] = useState<RecipeWithDetails | null>(
+    null
+  );
 
   const [allIngredients, setAllIngredients] = useState<Ingredient[]>([]);
 
   // Form state (numeric fields kept as strings for smooth mobile typing/backspacing)
   const [category, setCategory] = useState<RecipeCategory>(initialCategory);
   const [name, setName] = useState("");
+  const [notes, setNotes] = useState("");
   const [nameError, setNameError] = useState("");
   const [baseDiameterInput, setBaseDiameterInput] = useState(
     String(defaultDiam)
@@ -116,10 +133,12 @@ export function RecipeEditor({
 
   // Active preview diameter in top switcher (1..30)
   const [selectedDiameter, setSelectedDiameter] = useState(defaultDiam);
-  const [showMetaSettings, setShowMetaSettings] = useState(!recipeId);
+  const [showMetaSettings, setShowMetaSettings] = useState(
+    !recipeId || Boolean(initialEditing)
+  );
 
   // Ingredient picker modal
-  const [pickerCompKey, setPickerCompKey] = useState<string | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
   const [pickerSearch, setPickerSearch] = useState("");
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
 
@@ -151,6 +170,35 @@ export function RecipeEditor({
 
   useTelegramBackButton(handleBack);
 
+  const hydrateFromRecipe = useCallback((rec: RecipeWithDetails) => {
+    const loadedCategory: RecipeCategory =
+      rec.category === "pastry" ? "pastry" : "cake";
+    const loadedDiam = Math.max(1, rec.baseDiameter || 16);
+    setCategory(loadedCategory);
+    setName(rec.name);
+    setNotes(rec.notes ?? "");
+    setNameError("");
+    setBaseDiameterInput(String(loadedDiam));
+    setSelectedDiameter(Math.min(30, loadedDiam));
+    setBaseHeightInput(String(rec.baseHeight || 10));
+    setMarkupInput(String(rec.defaultMarkupPercent ?? 100));
+    setPortionsInput(String(rec.portionsCount || 8));
+    setFinishedWeightInput(String(rec.finishedWeightGrams || 0));
+    setComponents(
+      rec.components.length > 0
+        ? rec.components.map((c) => ({
+            clientKey: `comp-${c.id}`,
+            name: c.name,
+            ingredients: c.ingredients.map((ci) => ({
+              clientKey: `ci-${ci.id}`,
+              ingredientId: ci.ingredientId,
+              baseGrams: String(ci.baseGrams),
+            })),
+          }))
+        : [{ clientKey: makeKey(), name: "Бісквіт", ingredients: [] }]
+    );
+  }, []);
+
   useEffect(() => {
     let mounted = true;
     async function load() {
@@ -175,30 +223,8 @@ export function RecipeEditor({
           }
           const rec = (await recRes.json()) as RecipeWithDetails;
           if (mounted) {
-            const loadedCategory: RecipeCategory =
-              rec.category === "pastry" ? "pastry" : "cake";
-            const loadedDiam = Math.max(1, rec.baseDiameter || 16);
-            setCategory(loadedCategory);
-            setName(rec.name);
-            setBaseDiameterInput(String(loadedDiam));
-            setSelectedDiameter(Math.min(30, loadedDiam));
-            setBaseHeightInput(String(rec.baseHeight || 10));
-            setMarkupInput(String(rec.defaultMarkupPercent ?? 100));
-            setPortionsInput(String(rec.portionsCount || 8));
-            setFinishedWeightInput(String(rec.finishedWeightGrams || 0));
-            setComponents(
-              rec.components.length > 0
-                ? rec.components.map((c) => ({
-                    clientKey: `comp-${c.id}`,
-                    name: c.name,
-                    ingredients: c.ingredients.map((ci) => ({
-                      clientKey: `ci-${ci.id}`,
-                      ingredientId: ci.ingredientId,
-                      baseGrams: String(ci.baseGrams),
-                    })),
-                  }))
-                : [{ clientKey: makeKey(), name: "Бісквіт", ingredients: [] }]
-            );
+            setSavedSnapshot(rec);
+            hydrateFromRecipe(rec);
           }
         }
       } catch {
@@ -211,7 +237,7 @@ export function RecipeEditor({
     return () => {
       mounted = false;
     };
-  }, [recipeId, router, showToast]);
+  }, [recipeId, router, showToast, hydrateFromRecipe]);
 
   const ingredientMap = useMemo(
     () => new Map(allIngredients.map((i) => [i.id, i])),
@@ -224,6 +250,7 @@ export function RecipeEditor({
       id: recipeId ?? 0,
       category,
       name: name || (category === "pastry" ? "Нове тістечко" : "Новий торт"),
+      notes,
       baseDiameter,
       baseHeight,
       defaultMarkupPercent: markupPercent,
@@ -255,6 +282,7 @@ export function RecipeEditor({
     recipeId,
     category,
     name,
+    notes,
     baseDiameter,
     baseHeight,
     markupPercent,
@@ -342,25 +370,60 @@ export function RecipeEditor({
     setComponents((prev) => prev.filter((c) => c.clientKey !== compKey));
   }
 
-  function addIngredientToComponent(compKey: string, ingredient: Ingredient) {
+  function enterEditMode() {
     hapticImpact("light");
-    setComponents((prev) =>
-      prev.map((c) => {
-        if (c.clientKey !== compKey) return c;
-        return {
-          ...c,
-          ingredients: [
-            ...c.ingredients,
-            {
-              clientKey: makeKey(),
-              ingredientId: ingredient.id,
-              baseGrams: "",
-            },
-          ],
-        };
-      })
-    );
-    setPickerCompKey(null);
+    setIsEditing(true);
+    setShowMetaSettings(true);
+  }
+
+  function cancelEditMode() {
+    hapticImpact("light");
+    if (savedSnapshot) {
+      hydrateFromRecipe(savedSnapshot);
+    }
+    setIsEditing(false);
+    setShowMetaSettings(false);
+    if (recipeId) {
+      router.replace(`/recipes/${recipeId}`, { scroll: false });
+    }
+  }
+
+  function applyIngredientFromPicker(ingredient: Ingredient) {
+    if (!pickerTarget) return;
+    hapticImpact("light");
+    if (pickerTarget.mode === "add") {
+      setComponents((prev) =>
+        prev.map((c) => {
+          if (c.clientKey !== pickerTarget.compKey) return c;
+          return {
+            ...c,
+            ingredients: [
+              ...c.ingredients,
+              {
+                clientKey: makeKey(),
+                ingredientId: ingredient.id,
+                baseGrams: "",
+              },
+            ],
+          };
+        })
+      );
+    } else {
+      setComponents((prev) =>
+        prev.map((c) => {
+          if (c.clientKey !== pickerTarget.compKey) return c;
+          return {
+            ...c,
+            ingredients: c.ingredients.map((l) =>
+              l.clientKey === pickerTarget.lineKey
+                ? { ...l, ingredientId: ingredient.id }
+                : l
+            ),
+          };
+        })
+      );
+    }
+    setPickerTarget(null);
     setPickerSearch("");
   }
 
@@ -392,6 +455,7 @@ export function RecipeEditor({
   }
 
   async function handleSave() {
+    if (saving) return;
     if (!name.trim()) {
       setNameError(
         category === "pastry"
@@ -408,6 +472,7 @@ export function RecipeEditor({
       const payload = {
         category,
         name: name.trim(),
+        notes: notes.trim(),
         baseDiameter,
         baseHeight,
         defaultMarkupPercent: Number.isFinite(markupPercent)
@@ -439,10 +504,19 @@ export function RecipeEditor({
         throw new Error(data.error || "Помилка збереження");
       }
 
+      const saved = data as RecipeWithDetails;
       hapticNotification("success");
-      showToast("Техкарту збережено", "success");
-      if (!recipeId && data.id) {
-        router.replace(`/recipes/${data.id}`);
+
+      if (recipeId) {
+        setSavedSnapshot(saved);
+        hydrateFromRecipe(saved);
+        setIsEditing(false);
+        setShowMetaSettings(false);
+        showToast("Зміни збережено", "success");
+        router.replace(`/recipes/${recipeId}`, { scroll: false });
+      } else if (saved.id) {
+        showToast("Техкарту створено", "success");
+        router.replace(`/recipes/${saved.id}`);
       }
     } catch (err) {
       hapticNotification("error");
@@ -522,196 +596,321 @@ export function RecipeEditor({
         </button>
 
         <div className="flex items-center gap-2">
-          {recipeId && (
-            <Button
-              type="button"
-              variant="destructive"
-              size="icon"
-              disabled={deleting}
-              onClick={handleDelete}
-              aria-label="Видалити рецепт"
-            >
-              <Trash2 className="h-4 w-4" strokeWidth={2} />
-            </Button>
+          {recipeId && !isEditing ? (
+            <>
+              <Button
+                type="button"
+                variant="destructive"
+                size="icon"
+                disabled={deleting}
+                onClick={handleDelete}
+                aria-label="Видалити рецепт"
+                title="Видалити техкарту"
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={2} />
+              </Button>
+              <Button
+                type="button"
+                onClick={enterEditMode}
+                size="sm"
+                className="px-4.5"
+              >
+                <Pencil className="h-4 w-4" strokeWidth={2.1} />
+                <span>Редагувати</span>
+              </Button>
+            </>
+          ) : (
+            <>
+              {recipeId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  onClick={cancelEditMode}
+                  className="px-3.5"
+                >
+                  <X className="h-4 w-4" strokeWidth={2.1} />
+                  <span>Скасувати</span>
+                </Button>
+              )}
+              {recipeId && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="icon"
+                  disabled={deleting || saving}
+                  onClick={handleDelete}
+                  aria-label="Видалити рецепт"
+                  title="Видалити техкарту"
+                >
+                  <Trash2 className="h-4 w-4" strokeWidth={2} />
+                </Button>
+              )}
+              <Button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                size="sm"
+                className="px-4.5"
+              >
+                <Save className="h-4 w-4" strokeWidth={2.1} />
+                <span>{saving ? "Збереження..." : "Зберегти"}</span>
+              </Button>
+            </>
           )}
-          <Button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            size="sm"
-            className="px-4.5"
-          >
-            <Save className="h-4 w-4" strokeWidth={2.1} />
-            <span>{saving ? "Збереження..." : "Зберегти"}</span>
-          </Button>
         </div>
       </div>
 
-      {/* Cake / Pastry Category + Name + Base Settings Card */}
-      <Card className="p-4.5 space-y-3.5">
-        {/* Category Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-[var(--app-subtle)] p-1 border border-[var(--app-border)]">
-          <button
-            type="button"
-            onClick={() => handleCategorySwitch("cake")}
-            className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-bold transition-all cursor-pointer ${
-              !isPastry
-                ? "bg-[var(--app-card)] text-[var(--app-accent)] shadow-[0_1px_4px_rgba(42,30,23,0.08)]"
-                : "text-[var(--app-hint)] hover:text-[var(--app-text)]"
-            }`}
-          >
-            <CakeSlice className="h-3.5 w-3.5" strokeWidth={2} />
-            <span>Торт</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleCategorySwitch("pastry")}
-            className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-bold transition-all cursor-pointer ${
-              isPastry
-                ? "bg-[var(--app-card)] text-[var(--app-accent)] shadow-[0_1px_4px_rgba(42,30,23,0.08)]"
-                : "text-[var(--app-hint)] hover:text-[var(--app-text)]"
-            }`}
-          >
-            <Croissant className="h-3.5 w-3.5" strokeWidth={2} />
-            <span>Тістечко</span>
-          </button>
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--app-hint)] mb-1.5">
-            {isPastry ? "Назва тістечка / десерту" : "Назва торта / десерту"}
-          </label>
-          <Input
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              if (nameError) setNameError("");
-            }}
-            placeholder={
-              isPastry
-                ? "Наприклад: Мусове тістечко манго-маракуя"
-                : "Наприклад: Медовик класичний"
-            }
-            error={nameError}
-            className="text-[16px] font-bold tracking-[-0.01em]"
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            hapticImpact("light");
-            setShowMetaSettings((v) => !v);
-          }}
-          className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-[14px] bg-[var(--app-subtle)] px-3.5 py-2.5 text-left text-xs font-semibold text-[var(--app-hint)] hover:bg-[#eee5d8] transition-colors cursor-pointer"
-        >
-          <span className="tabular-nums leading-snug">
-            База Ø {baseDiameter} см · висота {baseHeight} см · {portionsCount}{" "}
-            порц. · націнка {markupPercent}%
-          </span>
-          {showMetaSettings ? (
-            <ChevronUp className="h-4 w-4 shrink-0" />
-          ) : (
-            <ChevronDown className="h-4 w-4 shrink-0" />
-          )}
-        </button>
-
-        {showMetaSettings && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
-            <div>
-              <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
-                Базовий діаметр (1–30)
-              </label>
-              <Input
-                type="number"
-                inputMode="numeric"
-                min="1"
-                max="30"
-                value={baseDiameterInput}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  setBaseDiameterInput(raw);
-                  const parsed = Math.round(parseFloat(raw));
-                  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 30) {
-                    setSelectedDiameter(parsed);
-                  }
-                }}
-                onBlur={() => {
-                  const clamped = Math.min(30, Math.max(1, baseDiameter));
-                  setBaseDiameterInput(String(clamped));
-                  if (!recipeId) setSelectedDiameter(clamped);
-                }}
-                suffix="см"
-                className="tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
-                Висота
-              </label>
-              <Input
-                type="number"
-                inputMode="numeric"
-                min="1"
-                max="40"
-                value={baseHeightInput}
-                onChange={(e) => setBaseHeightInput(e.target.value)}
-                onBlur={() => setBaseHeightInput(String(baseHeight))}
-                suffix="см"
-                className="tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
-                Націнка
-              </label>
-              <Input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                value={markupInput}
-                onChange={(e) => setMarkupInput(e.target.value)}
-                onBlur={() => setMarkupInput(String(markupPercent))}
-                suffix="%"
-                className="tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
-                Порцій (база Ø)
-              </label>
-              <Input
-                type="number"
-                inputMode="numeric"
-                min="1"
-                value={portionsInput}
-                onChange={(e) => setPortionsInput(e.target.value)}
-                onBlur={() => setPortionsInput(String(portionsCount))}
-                suffix="шт"
-                className="tabular-nums"
-              />
-            </div>
-            <div className="col-span-2">
-              <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
-                Вага готового виробу (0 = автосума)
-              </label>
-              <Input
-                type="number"
-                inputMode="numeric"
-                min="0"
-                value={finishedWeightInput}
-                onChange={(e) => setFinishedWeightInput(e.target.value)}
-                onBlur={() =>
-                  setFinishedWeightInput(String(finishedWeightGrams))
-                }
-                placeholder="0 (авто)"
-                suffix="г"
-                className="tabular-nums"
-              />
+      {/* Cake / Pastry Category + Name + Base Settings + Notes Card */}
+      {!isEditing && recipeId ? (
+        <Card className="p-4.5 space-y-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--app-accent-soft)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--app-accent)]">
+                {isPastry ? (
+                  <Croissant className="h-3.5 w-3.5" strokeWidth={2.1} />
+                ) : (
+                  <CakeSlice className="h-3.5 w-3.5" strokeWidth={2.1} />
+                )}
+                <span>{isPastry ? "Тістечко" : "Торт"}</span>
+              </span>
+              <h1 className="text-[20px] sm:text-[22px] font-extrabold tracking-[-0.02em] leading-snug break-words">
+                {name}
+              </h1>
             </div>
           </div>
-        )}
-      </Card>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+            <span className="inline-flex items-center rounded-full bg-[var(--app-subtle)] px-2.5 py-1 font-bold text-[var(--app-text)]">
+              База Ø {baseDiameter} см
+            </span>
+            <span className="inline-flex items-center rounded-full bg-[var(--app-subtle)] px-2.5 py-1 font-semibold text-[var(--app-hint)]">
+              Висота {baseHeight} см
+            </span>
+            <span className="inline-flex items-center rounded-full bg-[var(--app-subtle)] px-2.5 py-1 font-semibold text-[var(--app-hint)]">
+              {portionsCount} порц.
+            </span>
+            <span className="inline-flex items-center rounded-full bg-[var(--app-subtle)] px-2.5 py-1 font-semibold text-[var(--app-hint)]">
+              Націнка {markupPercent}%
+            </span>
+            {finishedWeightGrams > 0 && (
+              <span className="inline-flex items-center rounded-full bg-[var(--app-warning-soft)] px-2.5 py-1 font-bold text-[var(--app-warning)]">
+                Готова вага: {formatWeight(finishedWeightGrams)}
+              </span>
+            )}
+          </div>
+
+          {notes.trim().length > 0 && (
+            <div className="rounded-[15px] bg-[var(--app-bg)] border border-[var(--app-border)] px-3.5 py-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--app-hint)]">
+                <FileText
+                  className="h-3.5 w-3.5 text-[var(--app-accent)]"
+                  strokeWidth={2}
+                />
+                <span>Нотатки та опис</span>
+              </div>
+              <p className="text-[13px] leading-relaxed text-[var(--app-text)] whitespace-pre-wrap">
+                {notes}
+              </p>
+            </div>
+          )}
+        </Card>
+      ) : (
+        <Card className="p-4.5 space-y-3.5">
+          {recipeId && (
+            <div className="flex items-center justify-between gap-2 rounded-[13px] bg-[var(--app-accent-soft)] border border-[var(--app-accent)]/20 px-3.5 py-2 text-xs font-bold text-[var(--app-accent)]">
+              <span className="flex items-center gap-1.5">
+                <Pencil className="h-3.5 w-3.5" strokeWidth={2.2} />
+                <span>Режим редагування техкарти</span>
+              </span>
+            </div>
+          )}
+
+          {/* Category Switcher */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-[var(--app-subtle)] p-1 border border-[var(--app-border)]">
+            <button
+              type="button"
+              onClick={() => handleCategorySwitch("cake")}
+              className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                !isPastry
+                  ? "bg-[var(--app-card)] text-[var(--app-accent)] shadow-[0_1px_4px_rgba(42,30,23,0.08)]"
+                  : "text-[var(--app-hint)] hover:text-[var(--app-text)]"
+              }`}
+            >
+              <CakeSlice className="h-3.5 w-3.5" strokeWidth={2} />
+              <span>Торт</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCategorySwitch("pastry")}
+              className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                isPastry
+                  ? "bg-[var(--app-card)] text-[var(--app-accent)] shadow-[0_1px_4px_rgba(42,30,23,0.08)]"
+                  : "text-[var(--app-hint)] hover:text-[var(--app-text)]"
+              }`}
+            >
+              <Croissant className="h-3.5 w-3.5" strokeWidth={2} />
+              <span>Тістечко</span>
+            </button>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--app-hint)] mb-1.5">
+              {isPastry ? "Назва тістечка / десерту" : "Назва торта / десерту"}
+            </label>
+            <Input
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (nameError) setNameError("");
+              }}
+              placeholder={
+                isPastry
+                  ? "Наприклад: Мусове тістечко манго-маракуя"
+                  : "Наприклад: Медовик класичний"
+              }
+              error={nameError}
+              className="text-[16px] font-bold tracking-[-0.01em]"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              hapticImpact("light");
+              setShowMetaSettings((v) => !v);
+            }}
+            className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-[14px] bg-[var(--app-subtle)] px-3.5 py-2.5 text-left text-xs font-semibold text-[var(--app-hint)] hover:bg-[#eee5d8] transition-colors cursor-pointer"
+          >
+            <span className="tabular-nums leading-snug">
+              База Ø {baseDiameter} см · висота {baseHeight} см · {portionsCount}{" "}
+              порц. · націнка {markupPercent}%
+            </span>
+            {showMetaSettings ? (
+              <ChevronUp className="h-4 w-4 shrink-0" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0" />
+            )}
+          </button>
+
+          {showMetaSettings && (
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
+                    Базовий діаметр (1–30)
+                  </label>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    max="30"
+                    value={baseDiameterInput}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setBaseDiameterInput(raw);
+                      const parsed = Math.round(parseFloat(raw));
+                      if (
+                        Number.isFinite(parsed) &&
+                        parsed >= 1 &&
+                        parsed <= 30
+                      ) {
+                        setSelectedDiameter(parsed);
+                      }
+                    }}
+                    onBlur={() => {
+                      const clamped = Math.min(30, Math.max(1, baseDiameter));
+                      setBaseDiameterInput(String(clamped));
+                      setSelectedDiameter(clamped);
+                    }}
+                    suffix="см"
+                    className="tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
+                    Висота
+                  </label>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    max="40"
+                    value={baseHeightInput}
+                    onChange={(e) => setBaseHeightInput(e.target.value)}
+                    onBlur={() => setBaseHeightInput(String(baseHeight))}
+                    suffix="см"
+                    className="tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
+                    Націнка
+                  </label>
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    value={markupInput}
+                    onChange={(e) => setMarkupInput(e.target.value)}
+                    onBlur={() => setMarkupInput(String(markupPercent))}
+                    suffix="%"
+                    className="tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
+                    Порцій (база Ø)
+                  </label>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    value={portionsInput}
+                    onChange={(e) => setPortionsInput(e.target.value)}
+                    onBlur={() => setPortionsInput(String(portionsCount))}
+                    suffix="шт"
+                    className="tabular-nums"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
+                    Вага готового виробу (0 = автосума)
+                  </label>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    value={finishedWeightInput}
+                    onChange={(e) => setFinishedWeightInput(e.target.value)}
+                    onBlur={() =>
+                      setFinishedWeightInput(String(finishedWeightGrams))
+                    }
+                    placeholder="0 (авто)"
+                    suffix="г"
+                    className="tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[var(--app-hint)] mb-1">
+                  Нотатки / опис (необов&apos;язково)
+                </label>
+                <textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  maxLength={5000}
+                  placeholder="Температура випікання, поради зі збірки, термін зберігання..."
+                  className="w-full rounded-[14px] border border-[var(--app-border)] bg-[var(--app-card)] px-3.5 py-2.5 text-[14px] text-[var(--app-text)] placeholder:text-[var(--app-hint)]/70 focus:border-[var(--app-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--app-accent)]/15 transition-all resize-y"
+                />
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* Sticky 1–30 cm Horizontal Auto-Centering Diameter Scroller */}
       <DiameterScroller
@@ -799,15 +998,28 @@ export function RecipeEditor({
               {isPastry ? "Компоненти тістечка" : "Компоненти торта"}
             </span>
           </h2>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => addComponent()}
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.2} />
-            <span>Додати шар</span>
-          </Button>
+          {isEditing ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => addComponent()}
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.2} />
+              <span>Додати шар</span>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={enterEditMode}
+              className="text-[var(--app-accent)] hover:bg-[var(--app-accent-soft)] px-3"
+            >
+              <Pencil className="h-3.5 w-3.5" strokeWidth={2.1} />
+              <span>Змінити склад</span>
+            </Button>
+          )}
         </div>
 
         {components.map((comp, compIndex) => {
@@ -815,50 +1027,69 @@ export function RecipeEditor({
           return (
             <Card key={comp.clientKey} className="overflow-hidden">
               {/* Component Header */}
-              <div className="flex items-center gap-2 border-b border-[var(--app-border)] bg-[var(--app-bg)]/80 px-3.5 py-2.5">
-                <Input
-                  value={comp.name}
-                  onChange={(e) =>
-                    updateComponentName(comp.clientKey, e.target.value)
-                  }
-                  placeholder="Назва компонента (напр. Бісквіт)"
-                  className="flex-1 font-bold text-sm bg-[var(--app-card)]"
-                />
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    disabled={compIndex === 0}
-                    onClick={() => moveComponent(compIndex, -1)}
-                    aria-label="Вище"
-                    className="flex h-11 w-10 min-h-[44px] items-center justify-center rounded-xl text-[var(--app-hint)] hover:bg-[var(--app-card)] disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
-                  >
-                    <ArrowUp className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={compIndex === components.length - 1}
-                    onClick={() => moveComponent(compIndex, 1)}
-                    aria-label="Нижче"
-                    className="flex h-11 w-10 min-h-[44px] items-center justify-center rounded-xl text-[var(--app-hint)] hover:bg-[var(--app-card)] disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
-                  >
-                    <ArrowDown className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeComponent(comp.clientKey)}
-                    aria-label="Видалити шар"
-                    className="flex h-11 w-10 min-h-[44px] items-center justify-center rounded-xl text-[var(--app-danger)] hover:bg-[var(--app-danger-soft)] active:scale-95 transition-all cursor-pointer"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+              {isEditing ? (
+                <div className="flex items-center gap-2 border-b border-[var(--app-border)] bg-[var(--app-bg)]/80 px-3.5 py-2.5">
+                  <Input
+                    value={comp.name}
+                    onChange={(e) =>
+                      updateComponentName(comp.clientKey, e.target.value)
+                    }
+                    placeholder="Назва компонента (напр. Бісквіт)"
+                    className="flex-1 font-bold text-sm bg-[var(--app-card)]"
+                  />
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={compIndex === 0}
+                      onClick={() => moveComponent(compIndex, -1)}
+                      aria-label="Вище"
+                      className="flex h-11 w-10 min-h-[44px] items-center justify-center rounded-xl text-[var(--app-hint)] hover:bg-[var(--app-card)] disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <ArrowUp className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={compIndex === components.length - 1}
+                      onClick={() => moveComponent(compIndex, 1)}
+                      aria-label="Нижче"
+                      className="flex h-11 w-10 min-h-[44px] items-center justify-center rounded-xl text-[var(--app-hint)] hover:bg-[var(--app-card)] disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <ArrowDown className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeComponent(comp.clientKey)}
+                      aria-label="Видалити шар"
+                      className="flex h-11 w-10 min-h-[44px] items-center justify-center rounded-xl text-[var(--app-danger)] hover:bg-[var(--app-danger-soft)] active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--app-border)] bg-[var(--app-bg)]/80 px-4 py-3">
+                  <h3 className="text-[15px] font-extrabold tracking-[-0.01em] truncate">
+                    {comp.name}
+                  </h3>
+                  <div className="text-xs tabular-nums text-[var(--app-hint)] shrink-0">
+                    <strong className="font-bold text-[var(--app-text)]">
+                      {formatWeight(calculatedComp?.totalGrams ?? 0)}
+                    </strong>{" "}
+                    ·{" "}
+                    <strong className="font-extrabold text-[var(--app-accent)]">
+                      {formatMoney(calculatedComp?.totalCost ?? 0, currency)}
+                    </strong>
+                  </div>
+                </div>
+              )}
 
               {/* Ingredient Lines */}
               <div className="divide-y divide-[var(--app-border)]">
                 {comp.ingredients.length === 0 ? (
                   <div className="px-4 py-6 text-center text-xs font-medium text-[var(--app-hint)]">
-                    У цьому шарі поки немає інгредієнтів — додайте кнопкою нижче
+                    {isEditing
+                      ? "У цьому шарі поки немає інгредієнтів — додайте кнопкою нижче"
+                      : "У цьому шарі поки немає інгредієнтів"}
                   </div>
                 ) : (
                   comp.ingredients.map((line) => {
@@ -872,15 +1103,74 @@ export function RecipeEditor({
                     const scaledQty = baseQty * coeff;
                     const lineCost = calculateIngredientCost(scaledQty, ing);
 
+                    if (!isEditing) {
+                      return (
+                        <div
+                          key={line.clientKey}
+                          className="flex items-center justify-between gap-3 px-4 py-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-[14px] font-semibold">
+                              {ing.name}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] tabular-nums text-[var(--app-hint)]">
+                              <span>
+                                {formatMoney(ing.pricePerKg, currency)}/
+                                {priceUnit}
+                              </span>
+                              {unitType === "piece" &&
+                                ing.unitWeightGrams > 0 && (
+                                  <span>· 1 шт ≈ {ing.unitWeightGrams} г</span>
+                                )}
+                              {selectedDiameter !== baseDiameter && (
+                                <span>
+                                  · база: {roundQuantity(baseQty, unitType)}{" "}
+                                  {recipeUnit}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                            <span className="rounded-lg bg-[var(--app-subtle)] px-2.5 py-1 text-[13px] font-extrabold text-[var(--app-text)]">
+                              {roundQuantity(scaledQty, unitType)} {recipeUnit}
+                            </span>
+                            <span className="w-18 text-right text-xs font-extrabold text-[var(--app-accent)]">
+                              {formatMoney(lineCost, currency)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
                         key={line.clientKey}
                         className="flex items-center gap-2.5 px-3.5 py-3"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[14px] font-semibold">
-                            {ing.name}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              hapticImpact("light");
+                              setPickerSearch("");
+                              setPickerTarget({
+                                mode: "replace",
+                                compKey: comp.clientKey,
+                                lineKey: line.clientKey,
+                              });
+                            }}
+                            title="Натисніть, щоб замінити інгредієнт зі складу"
+                            className="group inline-flex max-w-full items-center gap-1.5 rounded-lg px-1.5 py-0.5 -ml-1.5 text-left hover:bg-[var(--app-accent-soft)] transition-colors cursor-pointer"
+                          >
+                            <span className="truncate text-[14px] font-semibold group-hover:text-[var(--app-accent)]">
+                              {ing.name}
+                            </span>
+                            <ArrowLeftRight
+                              className="h-3.5 w-3.5 shrink-0 text-[var(--app-hint)] group-hover:text-[var(--app-accent)]"
+                              strokeWidth={2}
+                            />
+                          </button>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] tabular-nums text-[var(--app-hint)]">
                             <span>
                               {formatMoney(ing.pricePerKg, currency)}/{priceUnit}
@@ -938,51 +1228,55 @@ export function RecipeEditor({
                 )}
               </div>
 
-              {/* Component Footer */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border)] bg-[var(--app-bg)]/50 px-3.5 py-2.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-[var(--app-accent)] hover:bg-[var(--app-accent-soft)] px-3"
-                  onClick={() => {
-                    hapticImpact("light");
-                    setPickerSearch("");
-                    setPickerCompKey(comp.clientKey);
-                  }}
-                >
-                  <Plus className="h-4 w-4" strokeWidth={2.3} />
-                  <span>Додати інгредієнт</span>
-                </Button>
+              {/* Component Footer (Edit Mode) */}
+              {isEditing && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border)] bg-[var(--app-bg)]/50 px-3.5 py-2.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-[var(--app-accent)] hover:bg-[var(--app-accent-soft)] px-3"
+                    onClick={() => {
+                      hapticImpact("light");
+                      setPickerSearch("");
+                      setPickerTarget({ mode: "add", compKey: comp.clientKey });
+                    }}
+                  >
+                    <Plus className="h-4 w-4" strokeWidth={2.3} />
+                    <span>Додати інгредієнт</span>
+                  </Button>
 
-                <div className="text-xs tabular-nums text-[var(--app-hint)]">
-                  Разом шар:{" "}
-                  <strong className="font-bold text-[var(--app-text)]">
-                    {formatWeight(calculatedComp?.totalGrams ?? 0)}
-                  </strong>{" "}
-                  ·{" "}
-                  <strong className="font-extrabold text-[var(--app-accent)]">
-                    {formatMoney(calculatedComp?.totalCost ?? 0, currency)}
-                  </strong>
+                  <div className="text-xs tabular-nums text-[var(--app-hint)]">
+                    Разом шар:{" "}
+                    <strong className="font-bold text-[var(--app-text)]">
+                      {formatWeight(calculatedComp?.totalGrams ?? 0)}
+                    </strong>{" "}
+                    ·{" "}
+                    <strong className="font-extrabold text-[var(--app-accent)]">
+                      {formatMoney(calculatedComp?.totalCost ?? 0, currency)}
+                    </strong>
+                  </div>
                 </div>
-              </div>
+              )}
             </Card>
           );
         })}
 
-        {/* Quick Preset Chips for Adding Layers */}
-        <div className="flex flex-wrap gap-2">
-          {COMPONENT_PRESETS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => addComponent(preset)}
-              className="min-h-[40px] rounded-full border border-dashed border-[var(--app-border-strong)] bg-[var(--app-card)]/70 px-3.5 py-1.5 text-xs font-bold text-[var(--app-hint)] hover:border-[var(--app-accent)] hover:bg-[var(--app-accent-soft)] hover:text-[var(--app-accent)] active:scale-[0.97] transition-all cursor-pointer"
-            >
-              + {preset}
-            </button>
-          ))}
-        </div>
+        {/* Quick Preset Chips for Adding Layers (Edit Mode) */}
+        {isEditing && (
+          <div className="flex flex-wrap gap-2">
+            {COMPONENT_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => addComponent(preset)}
+                className="min-h-[40px] rounded-full border border-dashed border-[var(--app-border-strong)] bg-[var(--app-card)]/70 px-3.5 py-1.5 text-xs font-bold text-[var(--app-hint)] hover:border-[var(--app-accent)] hover:bg-[var(--app-accent-soft)] hover:text-[var(--app-accent)] active:scale-[0.97] transition-all cursor-pointer"
+              >
+                + {preset}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Consolidated Summary Table */}
@@ -1025,9 +1319,13 @@ export function RecipeEditor({
 
       {/* Ingredient Picker Bottom Sheet / Modal */}
       <Modal
-        open={pickerCompKey !== null}
-        onClose={() => setPickerCompKey(null)}
-        title="Обрати інгредієнт"
+        open={pickerTarget !== null}
+        onClose={() => setPickerTarget(null)}
+        title={
+          pickerTarget?.mode === "replace"
+            ? "Замінити інгредієнт"
+            : "Обрати інгредієнт"
+        }
         subtitle="З вашого складу або створіть новий продукт одразу"
       >
         <div className="space-y-3 pb-2">
@@ -1077,11 +1375,7 @@ export function RecipeEditor({
                 <button
                   key={ing.id}
                   type="button"
-                  onClick={() => {
-                    if (pickerCompKey) {
-                      addIngredientToComponent(pickerCompKey, ing);
-                    }
-                  }}
+                  onClick={() => applyIngredientFromPicker(ing)}
                   className="flex w-full min-h-[48px] items-center justify-between px-4 py-3 text-left hover:bg-[var(--app-subtle)] active:bg-[var(--app-accent-soft)]/60 transition-colors cursor-pointer"
                 >
                   <span className="text-sm font-semibold truncate pr-2">
@@ -1107,8 +1401,8 @@ export function RecipeEditor({
           setAllIngredients((prev) =>
             [...prev, created].sort((a, b) => a.name.localeCompare(b.name, "uk"))
           );
-          if (pickerCompKey) {
-            addIngredientToComponent(pickerCompKey, created);
+          if (pickerTarget) {
+            applyIngredientFromPicker(created);
           }
         }}
       />

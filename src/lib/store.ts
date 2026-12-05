@@ -54,6 +54,7 @@ interface LocalDbData {
     userId: string;
     category: RecipeCategory;
     name: string;
+    notes: string;
     baseDiameter: number;
     baseHeight: number;
     defaultMarkupPercent: number;
@@ -109,12 +110,15 @@ function readLocalDb(): LocalDbData {
         ...i,
         userId: i.userId || "legacy",
         unitType: normalizeUnitType(i.unitType),
+        packAmount: Number(i.packAmount) || 0,
+        packPrice: Number(i.packPrice) || 0,
         unitWeightGrams: Number(i.unitWeightGrams) || 0,
       })),
       recipes: (parsed.recipes ?? []).map((r) => ({
         ...r,
         userId: r.userId || "legacy",
         category: normalizeRecipeCategory(r.category),
+        notes: typeof r.notes === "string" ? r.notes : "",
       })),
       procurementPlans: (parsed.procurementPlans ?? []).map((p) => ({
         ...p,
@@ -140,6 +144,7 @@ function hydrateLocalRecipe(
     userId: raw.userId,
     category: normalizeRecipeCategory(raw.category),
     name: raw.name,
+    notes: typeof raw.notes === "string" ? raw.notes : "",
     baseDiameter: raw.baseDiameter,
     baseHeight: raw.baseHeight,
     defaultMarkupPercent: raw.defaultMarkupPercent,
@@ -198,6 +203,8 @@ export async function listIngredients(userId: string): Promise<Ingredient[]> {
     name: r.name,
     unitType: normalizeUnitType(r.unitType),
     pricePerKg: Number(r.pricePerKg) || 0,
+    packAmount: Number(r.packAmount) || 0,
+    packPrice: Number(r.packPrice) || 0,
     unitWeightGrams: Number(r.unitWeightGrams) || 0,
     calories100g: Number(r.calories100g) || 0,
     protein100g: Number(r.protein100g) || 0,
@@ -213,6 +220,8 @@ export async function createIngredient(
     name: string;
     unitType?: IngredientUnitType;
     pricePerKg: number;
+    packAmount?: number;
+    packPrice?: number;
     unitWeightGrams?: number;
     calories100g?: number;
     protein100g?: number;
@@ -223,6 +232,8 @@ export async function createIngredient(
   const unitType = normalizeUnitType(input.unitType);
   const unitWeightGrams =
     unitType === "piece" ? Math.max(0, Number(input.unitWeightGrams) || 0) : 0;
+  const packAmount = Math.max(0, Number(input.packAmount) || 0);
+  const packPrice = Math.max(0, Number(input.packPrice) || 0);
 
   if (!hasValidDatabaseUrl()) {
     const data = readLocalDb();
@@ -232,6 +243,8 @@ export async function createIngredient(
       name: input.name.trim(),
       unitType,
       pricePerKg: Number(input.pricePerKg) || 0,
+      packAmount,
+      packPrice,
       unitWeightGrams,
       calories100g: Number(input.calories100g) || 0,
       protein100g: Number(input.protein100g) || 0,
@@ -252,6 +265,8 @@ export async function createIngredient(
       name: input.name.trim(),
       unitType,
       pricePerKg: Number(input.pricePerKg) || 0,
+      packAmount,
+      packPrice,
       unitWeightGrams,
       calories100g: Number(input.calories100g) || 0,
       protein100g: Number(input.protein100g) || 0,
@@ -266,13 +281,15 @@ export async function createIngredient(
     userId: created.userId,
     name: created.name,
     unitType: normalizeUnitType(created.unitType),
-    pricePerKg: created.pricePerKg,
-    unitWeightGrams: created.unitWeightGrams,
-    calories100g: created.calories100g,
-    protein100g: created.protein100g,
-    fat100g: created.fat100g,
-    carbs100g: created.carbs100g,
-    updatedAt: created.updatedAt.toISOString(),
+    pricePerKg: Number(created.pricePerKg) || 0,
+    packAmount: Number(created.packAmount) || 0,
+    packPrice: Number(created.packPrice) || 0,
+    unitWeightGrams: Number(created.unitWeightGrams) || 0,
+    calories100g: Number(created.calories100g) || 0,
+    protein100g: Number(created.protein100g) || 0,
+    fat100g: Number(created.fat100g) || 0,
+    carbs100g: Number(created.carbs100g) || 0,
+    updatedAt: safeIso(created.updatedAt),
   };
 }
 
@@ -283,6 +300,8 @@ export async function updateIngredient(
     name?: string;
     unitType?: IngredientUnitType;
     pricePerKg?: number;
+    packAmount?: number;
+    packPrice?: number;
     unitWeightGrams?: number;
     calories100g?: number;
     protein100g?: number;
@@ -305,6 +324,10 @@ export async function updateIngredient(
     }
     if (input.pricePerKg !== undefined)
       existing.pricePerKg = Number(input.pricePerKg) || 0;
+    if (input.packAmount !== undefined)
+      existing.packAmount = Math.max(0, Number(input.packAmount) || 0);
+    if (input.packPrice !== undefined)
+      existing.packPrice = Math.max(0, Number(input.packPrice) || 0);
     if (input.unitWeightGrams !== undefined) {
       existing.unitWeightGrams =
         existing.unitType === "piece"
@@ -337,6 +360,12 @@ export async function updateIngredient(
       ...(nextUnitType !== undefined ? { unitType: nextUnitType } : {}),
       ...(input.pricePerKg !== undefined
         ? { pricePerKg: Number(input.pricePerKg) || 0 }
+        : {}),
+      ...(input.packAmount !== undefined
+        ? { packAmount: Math.max(0, Number(input.packAmount) || 0) }
+        : {}),
+      ...(input.packPrice !== undefined
+        ? { packPrice: Math.max(0, Number(input.packPrice) || 0) }
         : {}),
       ...(input.unitWeightGrams !== undefined
         ? {
@@ -371,13 +400,15 @@ export async function updateIngredient(
     userId: updated.userId,
     name: updated.name,
     unitType: normalizeUnitType(updated.unitType),
-    pricePerKg: updated.pricePerKg,
-    unitWeightGrams: updated.unitWeightGrams,
-    calories100g: updated.calories100g,
-    protein100g: updated.protein100g,
-    fat100g: updated.fat100g,
-    carbs100g: updated.carbs100g,
-    updatedAt: updated.updatedAt.toISOString(),
+    pricePerKg: Number(updated.pricePerKg) || 0,
+    packAmount: Number(updated.packAmount) || 0,
+    packPrice: Number(updated.packPrice) || 0,
+    unitWeightGrams: Number(updated.unitWeightGrams) || 0,
+    calories100g: Number(updated.calories100g) || 0,
+    protein100g: Number(updated.protein100g) || 0,
+    fat100g: Number(updated.fat100g) || 0,
+    carbs100g: Number(updated.carbs100g) || 0,
+    updatedAt: safeIso(updated.updatedAt),
   };
 }
 
@@ -470,6 +501,8 @@ export async function listRecipes(
         name: i.name,
         unitType: normalizeUnitType(i.unitType),
         pricePerKg: Number(i.pricePerKg) || 0,
+        packAmount: Number(i.packAmount) || 0,
+        packPrice: Number(i.packPrice) || 0,
         unitWeightGrams: Number(i.unitWeightGrams) || 0,
         calories100g: Number(i.calories100g) || 0,
         protein100g: Number(i.protein100g) || 0,
@@ -499,6 +532,7 @@ export async function listRecipes(
     userId: r.userId,
     category: normalizeRecipeCategory(r.category),
     name: r.name,
+    notes: typeof r.notes === "string" ? r.notes : "",
     baseDiameter: Number(r.baseDiameter) || 16,
     baseHeight: Number(r.baseHeight) || 10,
     defaultMarkupPercent: Number(r.defaultMarkupPercent) ?? 100,
@@ -541,6 +575,7 @@ export async function createRecipe(
 ): Promise<RecipeWithDetails> {
   const category = normalizeRecipeCategory(input.category);
   const defaultDiam = category === "pastry" ? 6 : 16;
+  const cleanNotes = typeof input.notes === "string" ? input.notes.trim() : "";
 
   if (!hasValidDatabaseUrl()) {
     const data = readLocalDb();
@@ -553,6 +588,7 @@ export async function createRecipe(
       userId,
       category,
       name: input.name.trim(),
+      notes: cleanNotes,
       baseDiameter: input.baseDiameter || defaultDiam,
       baseHeight: input.baseHeight || (category === "pastry" ? 5 : 10),
       defaultMarkupPercent: input.defaultMarkupPercent ?? 100,
@@ -600,6 +636,7 @@ export async function createRecipe(
       userId,
       category,
       name: input.name.trim(),
+      notes: cleanNotes,
       baseDiameter: input.baseDiameter || defaultDiam,
       baseHeight: input.baseHeight || (category === "pastry" ? 5 : 10),
       defaultMarkupPercent: input.defaultMarkupPercent ?? 100,
@@ -660,6 +697,10 @@ export async function updateRecipe(
       ...existing,
       category: input.category ? category : existing.category,
       name: input.name.trim(),
+      notes:
+        input.notes !== undefined
+          ? input.notes.trim()
+          : existing.notes ?? "",
       baseDiameter: input.baseDiameter || 16,
       baseHeight: input.baseHeight || 10,
       defaultMarkupPercent: input.defaultMarkupPercent ?? 100,
@@ -698,6 +739,7 @@ export async function updateRecipe(
     .set({
       ...(input.category ? { category } : {}),
       name: input.name.trim(),
+      ...(input.notes !== undefined ? { notes: input.notes.trim() } : {}),
       baseDiameter: input.baseDiameter || 16,
       baseHeight: input.baseHeight || 10,
       defaultMarkupPercent: input.defaultMarkupPercent ?? 100,

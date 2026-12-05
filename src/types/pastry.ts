@@ -13,6 +13,10 @@ export interface Ingredient {
    * - "piece": price per 1 piece (1 шт)
    */
   pricePerKg: number;
+  /** Optional saved package size (in г, мл, or шт) for restoring edit form */
+  packAmount: number;
+  /** Optional saved package price for restoring edit form */
+  packPrice: number;
   /**
    * Optional weight of 1 piece in grams (used when unitType === "piece"
    * for accurate total cake weight and KBJU calculation).
@@ -65,6 +69,7 @@ export interface RecipeWithDetails {
   userId?: string;
   category: RecipeCategory;
   name: string;
+  notes: string;
   baseDiameter: number;
   baseHeight: number;
   defaultMarkupPercent: number;
@@ -77,6 +82,7 @@ export interface RecipeWithDetails {
 export interface RecipeInput {
   category?: RecipeCategory;
   name: string;
+  notes?: string;
   baseDiameter: number;
   baseHeight: number;
   defaultMarkupPercent: number;

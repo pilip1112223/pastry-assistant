@@ -3,10 +3,14 @@ import { z } from "zod";
 import { requireActiveAccess } from "@/lib/users";
 import { deleteIngredient, updateIngredient } from "@/lib/store";
 
+export const dynamic = "force-dynamic";
+
 const updateIngredientSchema = z.object({
   name: z.string().trim().min(1, "Вкажіть назву продукту").max(200).optional(),
   unitType: z.enum(["weight", "volume", "piece"]).optional(),
   pricePerKg: z.coerce.number().min(0).optional(),
+  packAmount: z.coerce.number().min(0).optional(),
+  packPrice: z.coerce.number().min(0).optional(),
   unitWeightGrams: z.coerce.number().min(0).optional(),
   calories100g: z.coerce.number().min(0).optional(),
   protein100g: z.coerce.number().min(0).optional(),
@@ -14,7 +18,7 @@ const updateIngredientSchema = z.object({
   carbs100g: z.coerce.number().min(0).optional(),
 });
 
-export async function PATCH(
+async function handleUpdate(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -40,12 +44,26 @@ export async function PATCH(
     }
     return NextResponse.json(updated);
   } catch (error) {
-    console.error("PATCH /api/ingredients/[id] error:", error);
+    console.error("UPDATE /api/ingredients/[id] error:", error);
     return NextResponse.json(
       { error: "Не вдалося оновити продукт" },
       { status: 500 }
     );
   }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  return handleUpdate(request, context);
+}
+
+export async function PUT(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  return handleUpdate(request, context);
 }
 
 export async function DELETE(
